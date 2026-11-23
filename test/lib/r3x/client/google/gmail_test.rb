@@ -48,6 +48,51 @@ module R3x
             assert_includes service.delivered_message.raw, "To: recipient@example.com"
             assert_includes service.delivered_message.raw, "Subject: Hello"
             assert_includes service.delivered_message.raw, "Body"
+            assert_nil Mail.read_from_string(service.delivered_message.raw)["List-ID"]
+          end
+        end
+
+        test "deliver rejects unsupported or duplicate headers before loading Gmail credentials" do
+          list_id = "<notices.example.com>"
+          invalid_headers = [
+            [nil, /expected a hash/],
+            [{ "Subject" => "Override" }, /unsupported.*Subject/i],
+            [{ "X-Example" => "Unknown" }, /unsupported.*X-Example/i],
+            [{ "List-ID" => list_id, "list-id" => list_id }, /duplicate.*list-id/i],
+          ]
+          R3x::Client::GoogleAuth.expects(:from_env).never
+
+          with_env("R3X_GMAIL_DRY_RUN" => "false") do
+            invalid_headers.each do |headers, message|
+              error = assert_raises(ArgumentError) { deliver_message(headers:) }
+              assert_match(message, error.message)
+            end
+          end
+        end
+
+        test "deliver rejects invalid list identifiers before loading Gmail credentials" do
+          invalid_values = [
+            nil,
+            false,
+            "",
+            "notices.example.com",
+            "<notices>",
+            "<notices..example.com>",
+            "<notices @example.com>",
+            "<news.=?UTF-8?Q?=3C?=.com>",
+            "<#{"a" * 244}.example.com>",
+            "Bad, name <notices.example.com>",
+            "News\r\nX-Test: value <notices.example.com>",
+          ]
+          R3x::Client::GoogleAuth.expects(:from_env).never
+
+          with_env("R3X_GMAIL_DRY_RUN" => "false") do
+            invalid_values.each do |list_id|
+              error = assert_raises(ArgumentError) do
+                deliver_message(headers: { "List-ID" => list_id })
+              end
+              assert_match(/List-ID/, error.message)
+            end
           end
         end
 
@@ -62,6 +107,7 @@ module R3x
                 subject: "Hello",
                 body: "Private plain body",
                 html_body: "<p>Private HTML body</p>",
+                headers: { "List-ID" => '"Example, Inc." <notices.example.com>' },
                 attachments: [{ filename: "report.txt", content: "private attachment" }],
               )
             end
@@ -119,12 +165,14 @@ module R3x
               subject: "Review required",
               body: "Review the poster",
               html_body: html,
+              headers: { "lIsT-iD" => "Example notices <notices.example.com>" },
               attachments: [{ filename: "poster.png", content: "poster bytes" }],
             )
           end
 
           message = Mail.read_from_string(service.delivered_message.raw)
 
+          assert_equal "Example notices <notices.example.com>", message["List-ID"].value
           assert_equal "multipart/mixed", message.mime_type
           assert_equal %w[multipart/alternative image/png], message.parts.map(&:mime_type)
           alternatives, poster = message.parts
@@ -139,6 +187,7 @@ module R3x
 
         test "deliver sends plain text alongside attachments" do
           service = FakeGmailService.new
+          list_id = "<#{"a" * 243}.example.com>"
 
           with_real_delivery do
             ::Google::Apis::GmailV1::GmailService.stubs(:new).returns(service)
@@ -147,12 +196,15 @@ module R3x
               to: "recipient@example.com",
               subject: "Review required",
               body: "Review the poster",
+              headers: { "List-ID" => list_id },
               attachments: [{ filename: "poster.png", content: "poster bytes" }],
             )
           end
 
-          message = Mail.read_from_string(service.delivered_message.raw)
+          raw_message = service.delivered_message.raw
+          message = Mail.read_from_string(raw_message)
 
+          assert_match(/^list-id: #{Regexp.escape(list_id)}\r?$/i, raw_message)
           assert_equal "multipart/mixed", message.mime_type
           assert_equal %w[text/plain image/png], message.parts.map(&:mime_type)
           text, poster = message.parts
@@ -242,8 +294,8 @@ module R3x
           with_env("R3X_GMAIL_DRY_RUN" => "false", &)
         end
 
-        def deliver_message
-          Gmail.new(project: "TEST_APP").deliver(to: "recipient@example.com", subject: "Hello", body: "Body")
+        def deliver_message(headers: {})
+          Gmail.new(project: "TEST_APP").deliver(to: "recipient@example.com", subject: "Hello", body: "Body", headers:)
         end
 
         def with_env(hash)
