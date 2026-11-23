@@ -126,6 +126,12 @@ ENV RAILS_ENV="production" \
     BUNDLE_AUTO_INSTALL="false" \
     HOME="/tmp"
 
+# Run unprivileged; code and gems stay root-owned.
+USER 1000:1000
+
+ARG GIT_CODE_VERSION=dev
+ENV GIT_CODE_VERSION="${GIT_CODE_VERSION}"
+
 FROM runtime AS test
 
 ENV RAILS_ENV="test" \
@@ -135,12 +141,6 @@ ENV RAILS_ENV="test" \
 
 COPY --from=test-build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
 COPY --from=test-build /rails /rails
-
-# Run unprivileged; code and gems stay root-owned.
-USER 1000:1000
-
-ARG GIT_CODE_VERSION=dev
-ENV GIT_CODE_VERSION="${GIT_CODE_VERSION}"
 
 # Pack-owned test scripts are supplied as arguments; no database preparation runs.
 ENTRYPOINT ["bundle", "exec", "ruby"]
@@ -154,11 +154,6 @@ ENV BUNDLE_WITHOUT="development:test"
 # Copy built artifacts: gems, application
 COPY --from=build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
 COPY --from=build /rails /rails
-
-USER 1000:1000
-
-ARG GIT_CODE_VERSION=dev
-ENV GIT_CODE_VERSION="${GIT_CODE_VERSION}"
 
 # Entrypoint prepares the database for web/jobs runtime commands.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]
