@@ -40,7 +40,7 @@ module R3x
           Ocr.new(api_key_env: "SOME_OTHER_KEY")
         end
 
-        assert_equal "Key 'SOME_OTHER_KEY' must be 'OCRSPACE_API_KEY' or start with 'OCRSPACE_API_KEY_'", error.message
+        assert_equal "Env key must be 'OCRSPACE_API_KEY' or start with 'OCRSPACE_API_KEY_'", error.message
       end
 
       test "accepts custom api_key_env with OCRSPACE_API_KEY prefix" do

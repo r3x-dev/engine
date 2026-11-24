@@ -35,7 +35,7 @@ module R3x
             Miniflux.new(url_env: "FEED_READER_URL", api_key_env: "MINIFLUX_API_KEY")
           end
 
-          assert_equal "Key 'FEED_READER_URL' must be 'MINIFLUX_URL' or start with 'MINIFLUX_URL_'", error.message
+          assert_equal "Env key must be 'MINIFLUX_URL' or start with 'MINIFLUX_URL_'", error.message
         end
       end
 
@@ -45,7 +45,7 @@ module R3x
             Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "FEED_READER_API_KEY")
           end
 
-          assert_equal "Key 'FEED_READER_API_KEY' must be 'MINIFLUX_API_KEY' or start with 'MINIFLUX_API_KEY_'", error.message
+          assert_equal "Env key must be 'MINIFLUX_API_KEY' or start with 'MINIFLUX_API_KEY_'", error.message
         end
       end
 

@@ -63,7 +63,7 @@ module R3x
           Prometheus.new(url_env: "MY_PROM_URL")
         end
 
-        assert_equal "Key 'MY_PROM_URL' must be 'PROMETHEUS_URL' or start with 'PROMETHEUS_URL_'", error.message
+        assert_equal "Env key must be 'PROMETHEUS_URL' or start with 'PROMETHEUS_URL_'", error.message
 
         ENV.delete("MY_PROM_URL")
       end

@@ -76,6 +76,11 @@ R3x/PreferR3xEnv:
     - 'config/initializers/**/*.rb'
     - 'config/puma.rb'
 
+R3x/NoSecureFetchInInitialize:
+  Enabled: true
+  Include:
+    - 'app/lib/r3x/client/**/*.rb'
+
 R3x/TopLevelGoogleConstants:
   Enabled: true
   Include:

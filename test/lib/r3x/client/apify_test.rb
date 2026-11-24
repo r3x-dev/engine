@@ -95,7 +95,7 @@ module R3x
             R3x::Workflow::Context::Client.apify(api_key_env: "ACTOR_API_KEY")
           end
 
-          assert_equal "Key 'ACTOR_API_KEY' must be 'APIFY_API_KEY' or start with 'APIFY_API_KEY_'", error.message
+          assert_equal "Env key must be 'APIFY_API_KEY' or start with 'APIFY_API_KEY_'", error.message
         end
       end
 

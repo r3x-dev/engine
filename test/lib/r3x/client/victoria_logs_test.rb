@@ -55,7 +55,7 @@ module R3x
           VictoriaLogs.new(url_env: "VICTORIA_LOGS_URL")
         end
 
-        assert_equal "Key 'VICTORIA_LOGS_URL' must be 'R3X_VICTORIA_LOGS_URL' or start with 'R3X_VICTORIA_LOGS_URL_'", error.message
+        assert_equal "Env key must be 'R3X_VICTORIA_LOGS_URL' or start with 'R3X_VICTORIA_LOGS_URL_'", error.message
       ensure
         ENV.delete("VICTORIA_LOGS_URL")
       end

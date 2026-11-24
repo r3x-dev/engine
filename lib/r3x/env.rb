@@ -39,23 +39,30 @@ module R3x
     end
 
     def self.secure_fetch(key, prefix:)
+      fetch!(validated_key(key, prefix:))
+    end
+
+    def self.validated_key(key, prefix:)
+      key = key.to_s if key.is_a?(Symbol)
       raise ArgumentError, "Missing env key for #{prefix}" if key.blank?
+
+      raise ArgumentError, "Env key must be a String or Symbol" unless key.is_a?(String)
 
       case prefix
       when String
         unless key == prefix.delete_suffix("_") || key.start_with?(prefix)
-          raise ArgumentError, "Key '#{key}' must be '#{prefix.delete_suffix("_")}' or start with '#{prefix}'"
+          raise ArgumentError, "Env key must be '#{prefix.delete_suffix("_")}' or start with '#{prefix}'"
         end
 
       when Regexp
         unless key.match?(prefix)
-          raise ArgumentError, "Key '#{key}' must match #{prefix}"
+          raise ArgumentError, "Env key must match #{prefix}"
         end
       else
         raise ArgumentError, "prefix must be a String or Regexp, got #{prefix.class}"
       end
 
-      fetch!(key)
+      -key
     end
 
     def self.load_from_vault(path)

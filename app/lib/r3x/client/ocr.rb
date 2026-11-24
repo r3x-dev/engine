@@ -20,7 +20,7 @@ module R3x
         ".pdf"  => "application/pdf",
       }.freeze
 
-      def initialize(api_key_env: DEFAULT_API_KEY_ENV)
+      def initialize(api_key_env: DEFAULT_API_KEY_ENV) # rubocop:disable R3x/NoSecureFetchInInitialize -- OCR requests use an authenticated session.
         api_key = R3x::Env.secure_fetch(api_key_env, prefix: "#{DEFAULT_API_KEY_ENV}_")
         @connection = HTTPX.with(headers: { "apikey" => api_key })
       end

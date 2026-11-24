@@ -39,24 +39,18 @@ module R3x
         WebMock::Config.instance.query_values_notation = original_query_notation
       end
 
-      test "deliver sends content to default webhook url env" do
-        webhook_url = "https://discord.test/default-webhook"
-        delivered = nil
+      test "each delivery uses the current default webhook URL" do
+        with_env("R3X_DISCORD_DRY_RUN" => "false", "DISCORD_WEBHOOK_URL" => nil) do
+          client = Discord.new
+          %w[first second].each do |path|
+            ENV["DISCORD_WEBHOOK_URL"] = "https://discord.test/#{path}?wait=false"
+            request = stub_request(:post, "https://discord.test/#{path}?wait=true")
+              .to_return(body: { id: "message-123" }.to_json, headers: { "Content-Type" => "application/json" })
 
-        stub_request(:post, "#{webhook_url}?wait=true")
-          .with do |req|
-            delivered = MultiJSON.parse(req.body)
+            client.deliver(content: "Hello Discord")
+
+            assert_requested request
           end
-          .to_return(status: 200, body: { id: "message-123" }.to_json,
-            headers: { "Content-Type" => "application/json" })
-
-        with_env("R3X_DISCORD_DRY_RUN" => "false", "DISCORD_WEBHOOK_URL" => webhook_url) do
-          result = Discord.new.deliver(content: "Hello Discord")
-
-          assert_equal({ "content" => "Hello Discord" }, delivered)
-          assert_instance_of Delivery, result
-          assert_predicate result, :delivered?
-          assert_equal "message-123", result.message.fetch("id")
         end
       end
 
@@ -66,7 +60,7 @@ module R3x
             Discord.new(webhook_url_env: "WEBHOOK_URL")
           end
 
-          assert_equal "Key 'WEBHOOK_URL' must be 'DISCORD_WEBHOOK_URL' or start with 'DISCORD_WEBHOOK_URL_'", error.message
+          assert_equal "Env key must be 'DISCORD_WEBHOOK_URL' or start with 'DISCORD_WEBHOOK_URL_'", error.message
         end
       end
 
@@ -103,8 +97,14 @@ module R3x
         end
       end
 
-      test "deliver accepts explicit webhook_url" do
-        webhook_url = "https://discord.test/webhook"
+      test "dry run works without a configured webhook" do
+        with_env("R3X_DISCORD_DRY_RUN" => "true", "DISCORD_WEBHOOK_URL" => nil) do
+          assert_predicate Discord.new.deliver(content: "preview"), :dry_run?
+        end
+      end
+
+      test "deliver uses the original explicit webhook_url after the caller changes it" do
+        webhook_url = +"https://discord.test/webhook"
         delivered = nil
 
         stub_request(:post, "#{webhook_url}?wait=true")
@@ -115,7 +115,9 @@ module R3x
             headers: { "Content-Type" => "application/json" })
 
         with_env("R3X_DISCORD_DRY_RUN" => "false") do
-          result = Discord.new(webhook_url:).deliver(content: "Hello Discord")
+          client = Discord.new(webhook_url:)
+          webhook_url.replace("https://discord.test/changed")
+          result = client.deliver(content: "Hello Discord")
 
           assert_equal({ "content" => "Hello Discord" }, delivered)
           assert_instance_of Delivery, result
@@ -164,9 +166,12 @@ module R3x
         end
       end
 
-      test "raises when neither webhook_url nor webhook_url_env is provided" do
-        assert_raises(ArgumentError) do
-          Discord.new
+      test "raises when webhook url env is missing in real mode" do
+        with_env("R3X_DISCORD_DRY_RUN" => "false", "DISCORD_WEBHOOK_URL" => nil) do
+          client = Discord.new
+
+          error = assert_raises(ArgumentError) { client.deliver(content: "Hello") }
+          assert_equal "Missing DISCORD_WEBHOOK_URL", error.message
         end
       end
 

@@ -226,6 +226,7 @@ affected state and the rollout boundary. Do not cancel jobs without authorizatio
 - When adding an unprefixed R3x flag, check whether it belongs in [PreferR3xEnv's `CONFIG_KEYS`](.rubocop/cop/r3x/prefer_r3x_env.rb).
 - Keep `docs/environment.md` synchronized when adding, renaming, or removing env vars.
 - Clients with env-name overrides should expose provider-level defaults and validate variants with underscore-suffixed prefixes, e.g. `R3x::Env.secure_fetch(api_key_env, prefix: "#{DEFAULT_API_KEY_ENV}_")`.
+- For dry-run deliveries, validate caller-supplied env names in the constructor with `R3x::Env.validated_key` and fetch their values on the real delivery path. For a client that needs eager lookup, disable `R3x/NoSecureFetchInInitialize` on the constructor line and explain why.
 
 ## Naming, Zeitwerk, Autoloading
 

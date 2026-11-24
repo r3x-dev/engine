@@ -42,6 +42,24 @@ module R3x
       assert_equal "Missing R3X_TEST_ENV_VAR", error.message
     end
 
+    test "validated_key accepts symbol names and returns strings" do
+      assert_equal "EXAMPLE_URL", Env.validated_key(:EXAMPLE_URL, prefix: "EXAMPLE_URL_")
+      assert_equal "EXAMPLE_URL_DEV", Env.validated_key(:EXAMPLE_URL_DEV, prefix: "EXAMPLE_URL_")
+    end
+
+    test "validated_key rejects names that are neither strings nor symbols" do
+      error = assert_raises(ArgumentError) { Env.validated_key(42, prefix: "EXAMPLE_URL_") }
+      assert_match(/String/, error.message)
+    end
+
+    test "validated_key preserves the approved name if the caller changes its string" do
+      key = +"EXAMPLE_URL_DEV"
+      approved = Env.validated_key(key, prefix: "EXAMPLE_URL_")
+      key.replace("OTHER_SECRET")
+
+      assert_equal "EXAMPLE_URL_DEV", approved
+    end
+
     # secure_fetch with String prefix
 
     test "secure_fetch with string prefix returns value when key starts with prefix" do
@@ -60,16 +78,13 @@ module R3x
       ENV.delete("GEMINI_API_KEY")
     end
 
-    test "secure_fetch with string prefix rejects key not starting with prefix" do
-      ENV["OTHER_KEY_TEST"] = "some-value"
-
+    test "secure_fetch with string prefix rejects a value passed as the key without echoing it" do
+      secret = "https://example.com/webhook/example-token"
       error = assert_raises(ArgumentError) do
-        Env.secure_fetch("OTHER_KEY_TEST", prefix: "GEMINI_API_KEY_")
+        Env.secure_fetch(secret, prefix: "DISCORD_WEBHOOK_URL_")
       end
 
-      assert_equal "Key 'OTHER_KEY_TEST' must be 'GEMINI_API_KEY' or start with 'GEMINI_API_KEY_'", error.message
-    ensure
-      ENV.delete("OTHER_KEY_TEST")
+      assert_equal "Env key must be 'DISCORD_WEBHOOK_URL' or start with 'DISCORD_WEBHOOK_URL_'", error.message
     end
 
     test "secure_fetch with string prefix raises when value is missing" do
@@ -92,16 +107,14 @@ module R3x
       ENV.delete("GEMINI_API_KEY_TEST")
     end
 
-    test "secure_fetch with regexp rejects key not matching pattern" do
-      ENV["VAULT_TOKEN"] = "hvs-secret"
-
+    test "secure_fetch with regexp rejects a value passed as the key without echoing it" do
+      secret = "example-sensitive-value"
+      prefix = /\AGEMINI_API_KEY_[A-Z0-9_]+\z/
       error = assert_raises(ArgumentError) do
-        Env.secure_fetch("VAULT_TOKEN", prefix: /\AGEMINI_API_KEY_[A-Z0-9_]+\z/)
+        Env.secure_fetch(secret, prefix:)
       end
 
-      assert_match(/must match/, error.message)
-    ensure
-      ENV.delete("VAULT_TOKEN")
+      assert_equal "Env key must match #{prefix}", error.message
     end
 
     test "secure_fetch with regexp rejects lowercase in key" do
