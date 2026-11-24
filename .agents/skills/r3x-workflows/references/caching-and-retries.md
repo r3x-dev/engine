@@ -50,9 +50,9 @@ retry, use the installed `retryable` gem instead of a manual rescue/retry loop.
 Keep attempts and total waits bounded. Check its installed API rather than copying
 a long option/default inventory into the pack.
 
-Use workflow-level Active Job `retry_on` for multi-minute outages so Solid Queue
-schedules recovery without sleeping in a worker. Use client-owned exception classes
-and save content/intent before retry. Do not add explicit retries for authorization
+For multi-minute outages, disable the client's request retries for that workflow and
+use bounded Active Job `retry_on` so Solid Queue schedules the wait. Use client-owned
+exception classes and save content/intent before retry. Do not add explicit retries for authorization
 or configuration failures. Do not add blanket retries for writes with unknown outcomes; see
 [state and delivery](state-and-delivery.md).
 

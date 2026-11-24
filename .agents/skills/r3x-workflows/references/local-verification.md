@@ -8,15 +8,19 @@ Read before local execution or validating a pack. Sources:
 
 ## Select execution and dry-run policy first
 
-`bin/workflow` boots Rails headlessly and runs in-process. Discovery uses the
-catalog path; execution takes an entrypoint path. After `just setup`, configure
-`R3X_WORKFLOW_PATHS` in the engine checkout's `.env` (default: `workflows`) and run
-these commands from that checkout:
+`bin/workflow` boots Rails headlessly and runs in-process. After `just setup`, use
+the path to the workflow entrypoint to run a local dry run from the engine checkout:
+
+```sh
+./dockerized.sh bin/workflow run --dry-run workflows/example_digest/workflow.rb
+```
+
+For discovery by key, configure `R3X_WORKFLOW_PATHS` in the engine checkout's
+`.env` (default: `workflows`):
 
 ```sh
 ./dockerized.sh bin/workflow list
 ./dockerized.sh bin/workflow info example_digest
-./dockerized.sh bin/workflow run --dry-run workflows/example_digest/workflow.rb
 ```
 
 Use a real catalog path and pack name; the example is fictional. The CLI uses the
@@ -28,9 +32,11 @@ timing. Local execution has no durable queue persistence or Solid Queue concurre
 controls. Separate explicit `perform_later` calls still use the configured backend,
 including calls on the same workflow class.
 
-New side effects should default dry. Resolve client/helper defaults through
-`R3x::Policy.dry_run_for(:key, dry_run)`. Development/test defaults are dry;
-per-feature configuration can permit real writes when global dry run is not enabled.
+New side effects and scratchpad scripts should default dry (`dry_run: true` or
+equivalent safe mode); real delivery must be explicit (e.g. `dry_run: false`).
+Resolve client/helper defaults through `R3x::Policy.dry_run_for(:key, dry_run)`.
+Development/test defaults are dry; production defaults real unless explicitly dry,
+and per-feature configuration can permit real writes when global dry run is not enabled.
 
 `--dry-run` and `R3X_DRY_RUN=true` establish global dry run across resumptions.
 Neither per-feature env nor per-call `dry_run: false` overrides it. Reads, paid

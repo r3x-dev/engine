@@ -36,10 +36,10 @@ group. The runtime image has no shell or package manager.
   `bin/rails secret`.
 - `R3X_DATABASE_URL`: preferred production database URL. `R3X_DATABASE_PATH`
   remains available for SQLite-style file paths.
-- `R3X_WORKFLOW_PATHS`: one or more workflow pack directories required by jobs processes,
-  `bin/workflow`, and Puma unless it is explicitly web-only. Those processes fail during boot when
-  a configured directory is missing or the catalog contains no
-  `workflow.rb` entrypoints, so a bad mount cannot sweep persisted schedules as stale.
+- `R3X_WORKFLOW_PATHS`: required by jobs processes and combined Puma. See
+  [workflow catalog configuration](environment.md#workflow-runtime) for the catalog
+  requirements and CLI commands that use it. Scheduling validates the catalog before
+  updating persisted tasks, so a bad mount cannot sweep them.
 - `SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS`: optional graceful shutdown timeout
   for Solid Queue. Defaults to `900` seconds in production.
 - `R3X_LOG_FORMAT=json` or `plain` (default `plain`): controls app log output

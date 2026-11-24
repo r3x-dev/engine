@@ -67,7 +67,7 @@ jobs:
       - name: Set up Ruby
         uses: ./.github/actions/setup-ruby
 
-      - name: Lint AGENTS.md references
+      - name: Lint agent instruction references
         run: bin/lint-r3x
 
   lint:

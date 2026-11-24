@@ -2,98 +2,108 @@
 # frozen_string_literal: true
 
 require_relative "../config/boot"
-require "active_support/core_ext/string"
+require "nokogiri"
 require "pathname"
+require "rdoc"
+require "rubydex"
+require "set"
+require "uri"
 
 ROOT = Pathname.new(File.expand_path("..", __dir__))
-AGENTS_PATH = ROOT.join("AGENTS.md")
 
 class LintR3x
-  def initialize(agents_path = AGENTS_PATH, verbose: false)
-    @agents_path = agents_path
+  def initialize(agents_path = nil, root: ROOT, verbose: false)
+    @root = Pathname.new(root)
+    @agents_path = agents_path ? Pathname.new(agents_path) : @root.join("AGENTS.md")
     @verbose = verbose || !STDOUT.tty?
     @errors = []
     @passed = 0
-    @failed = 0
   end
 
   def run
-    unless File.exist?(@agents_path)
-      abort "AGENTS.md not found at #{@agents_path}"
-    end
+    abort "AGENTS.md not found at #{@agents_path}" unless @agents_path.exist?
 
-    content = File.read(@agents_path)
-    check_file_references(content)
-    check_class_references(content)
+    paths = [@agents_path, *@root.glob(".agents/skills/r3x-*/**/*.md")]
+    paths.each do |path|
+      content = path.read(encoding: "UTF-8")
+      check_file_references(path, content)
+      check_class_references(path, content)
+      check_links(path, content)
+    end
     report
     @errors.empty?
   end
 
   private
 
-  def check_file_references(content)
-    content.scan(/`([^`]*\.(?:rb|yml|json))`/).flatten.each do |ref|
-      next if ref.start_with?("bin/")
-      next if ref.include?("*")
-      next if ref.exclude?("/")
-      path = ROOT.join(ref)
-      if File.exist?(path)
-        print "." if @verbose
-        @passed += 1
-      else
-        @errors << "File not found: #{ref}"
-        print "F" if @verbose
-        @failed += 1
-      end
+  def check_file_references(source, content)
+    content.scan(/`([^`\n]*\.(?:rb|yml|json))`/).flatten.each do |ref|
+      next unless ref.include?("/")
+      next if ref.match?(/[ *<>]/)
+
+      check(@root.join(ref).exist?, source, "File not found: #{ref}")
     end
   end
 
-  def check_class_references(content)
-    content.scan(/`([^`]+)`/).flatten.each do |ref|
-      next if ref.include?("\n")
-      next if ref.match?(/^[a-z]/)
-
-      if ref.start_with?("R3x::")
-        class_name = ref
-      elsif ref.start_with?("SolidQueue::")
-        class_name = "R3x::#{ref}"
-      elsif ref.match?(/^[A-Z]/) && !ref.include?("::")
-        class_name = "R3x::#{ref}"
-      else
-        next
-      end
-
-      next if class_name.include?("..")
-
-      parts = class_name.split("::")
-      next unless valid_class_name_parts?(parts)
-
-      if class_exists?(class_name)
-        print "." if @verbose
-        @passed += 1
-      else
-        @errors << "Class not found: #{class_name}"
-        print "F" if @verbose
-        @failed += 1
-      end
+  def check_class_references(source, content)
+    content.scan(/`(R3x(?:::[A-Z][a-zA-Z0-9_]*)+)`/).flatten.each do |ref|
+      check(ruby_index[ref], source, "Class source not found: #{ref}")
     end
   end
 
-  def valid_class_name_parts?(parts)
-    parts.all? { |p| p.match?(/^[A-Z][a-zA-Z0-9_]*$/) }
+  def ruby_index
+    @ruby_index ||= Rubydex::Graph.new.tap do |graph|
+      graph.index_all(@root.glob("{app,lib}/**/*.rb").map(&:to_s))
+      graph.resolve
+    end
   end
 
-  def class_exists?(class_name)
-    class_name.safe_constantize
-    true
-  rescue NameError, LoadError
-    false
+  def check_links(source, content)
+    content.scan(/\]\(([^\s)]+)\)/).flatten.each do |link|
+      next if link.start_with?("/") || link.match?(/\A[a-z][a-z0-9+.-]*:/i)
+
+      path, _, fragment = link.partition("#")
+      target = path.empty? ? source : source.dirname.join(path)
+      exists = target.exist?
+      check(exists, source, "Link target not found: #{link}")
+      next unless exists && target.extname == ".md" && !fragment.empty?
+
+      anchor = URI::RFC2396_PARSER.unescape(fragment)
+      check(markdown_anchors(target).include?(anchor), source, "Heading not found: #{link}")
+    end
+  end
+
+  def markdown_anchors(path)
+    document = RDoc::Markdown.parse(path.read(encoding: "UTF-8"))
+    html = document.accept(RDoc::Markup::ToHtml.new(pipe: true))
+    fragment = Nokogiri::HTML.fragment(html)
+    headings = Set.new
+    fragment.css("h1, h2, h3, h4, h5, h6").each do |heading|
+      slug = heading.text.strip.downcase.gsub(/[^\p{L}\p{M}\p{N}_ -]/, "").tr(" ", "-")
+      anchor = slug
+      suffix = 0
+      until headings.add?(anchor)
+        suffix += 1
+        anchor = "#{slug}-#{suffix}"
+      end
+    end
+    headings.merge(fragment.css("a[name]").map { |anchor| anchor["name"] })
+  end
+
+  def check(passed, source, message)
+    if passed
+      print "." if @verbose
+      @passed += 1
+    else
+      print "F" if @verbose
+      @errors << "#{source.relative_path_from(@root)}: #{message}"
+    end
   end
 
   def report
     if @verbose
       puts
-      puts "  #{@passed} passed, #{@failed} failed"
+      puts "  #{@passed} passed, #{@errors.size} failed"
     end
 
     if @errors.empty?
@@ -101,7 +111,7 @@ class LintR3x
       puts "  PASS"
     else
       puts
-      @errors.each { |e| puts "  #{e}" }
+      @errors.each { |error| puts "  #{error}" }
       puts
       puts "  FAIL - #{@errors.size} stale reference(s)"
     end

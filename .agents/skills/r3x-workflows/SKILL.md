@@ -1,6 +1,6 @@
 ---
 name: r3x-workflows
-description: Write, refactor, review or diagnose R3x workflow packs in this Rails application. Covers resumable state, caching, delivery, integrations and local verification. Use for framework changes that alter those workflow contracts too.
+description: Write, refactor, review, or diagnose R3x workflow packs and workflow-contract framework changes. Covers triggers, resumable state, caching, delivery, MCP/Sheets/LLM integrations, and local verification. Do not use for dashboard UI, SQL, or general engine-only Ruby changes.
 ---
 
 # R3x Workflows
@@ -24,7 +24,7 @@ references for every task.
 | Resume work, save input, deduplicate items, reserve processing or deliver to multiple destinations | [State and delivery](references/state-and-delivery.md) |
 | Cache expensive calls, change request/queue retries, or add/change a resumable step with side effects | [Caching and retries](references/caching-and-retries.md) |
 | Use HTTP, MCP, Sheets or LLMs, including structured output and typed decisions | [Integrations and LLMs](references/integrations-and-llm.md) |
-| Run locally, configure dry run/Vault, inspect logs or verify a workflow | [Local verification](references/local-verification.md) |
+| Run locally, configure dry run/Vault, write scratchpad scripts, inspect logs or verify a workflow | [Local verification](references/local-verification.md) |
 
 For framework implementation, read the owning source linked from the reference.
 Those links identify the contract owner; they are not instructions to read every
