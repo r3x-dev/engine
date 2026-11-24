@@ -263,8 +263,8 @@ Secrets are environment-only in this repo.
 For production, prefer split processes:
 
 - web process: dashboard and HTTP surface
-- worker process: `bin/jobs-worker`
-- scheduler process: `bin/jobs-scheduler`
+- Worker: `bin/jobs-worker` sets `SOLID_QUEUE_CONFIG` to [config/queue.worker.yml](config/queue.worker.yml) and `SOLID_QUEUE_SKIP_RECURRING=true`.
+- Scheduler: `bin/jobs-scheduler` sets `SOLID_QUEUE_CONFIG` to [config/queue.scheduler.yml](config/queue.scheduler.yml) and `SOLID_QUEUE_SKIP_RECURRING=false`.
 
 The generic `bin/jobs` entrypoint keeps the default Solid Queue behavior. The split worker and
 scheduler commands set the internal `jobs` runtime profile before boot, trimming web-only load from

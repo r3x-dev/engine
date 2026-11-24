@@ -21,15 +21,16 @@ module R3x
       end
 
       def start_jobs_worker!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        env["SOLID_QUEUE_CONFIG"] = "config/queue.worker.yml" if env["SOLID_QUEUE_CONFIG"].to_s.empty?
-        env["SOLID_QUEUE_SKIP_RECURRING"] = "true" if env["SOLID_QUEUE_SKIP_RECURRING"].to_s.empty?
+        env["SOLID_QUEUE_CONFIG"] = "config/queue.worker.yml"
+        env["SOLID_QUEUE_SKIP_RECURRING"] = "true"
 
         boot.load!
         cli.start(argv)
       end
 
       def start_jobs_scheduler!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        env["SOLID_QUEUE_CONFIG"] = "config/queue.scheduler.yml" if env["SOLID_QUEUE_CONFIG"].to_s.empty?
+        env["SOLID_QUEUE_CONFIG"] = "config/queue.scheduler.yml"
+        env["SOLID_QUEUE_SKIP_RECURRING"] = "false"
 
         boot.load_and_schedule!
         cli.start(argv)

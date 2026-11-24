@@ -30,6 +30,10 @@ that show shape only.
 | `SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS` | Optional | Production config | Solid Queue graceful shutdown timeout. Defaults to `900`. | `SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS=900` |
 | `SOLID_QUEUE_IN_PUMA` | Command-owned | `bin/web`, Puma, workflow entrypoint | Plain Puma defaults to combined web, Solid Queue, and workflow loading. `bin/web` sets this to `false` for the explicit web-only role; deployment charts should select the command instead of setting this directly. | `SOLID_QUEUE_IN_PUMA=false` |
 
+Select `bin/jobs-worker` or `bin/jobs-scheduler` in the deployment. Both commands override inherited
+`SOLID_QUEUE_CONFIG` with their role's queue file and set `SOLID_QUEUE_SKIP_RECURRING` to `true`
+for the worker and `false` for the scheduler. Use `bin/jobs` for a custom Solid Queue configuration.
+
 ## Workflow Runtime
 
 | Name | Required | Used by | Description | Example |

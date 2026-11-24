@@ -93,8 +93,8 @@ mount.
 ### Generic Jobs Entrypoint
 
 `bin/jobs` keeps the default Solid Queue CLI behavior. In split Kubernetes
-deployments prefer `bin/jobs-worker` and `bin/jobs-scheduler` so the role is
-encoded in the command and the matching queue config is selected by default.
+deployments prefer `bin/jobs-worker` and `bin/jobs-scheduler` to select the role. Each command
+overrides inherited `SOLID_QUEUE_CONFIG` and `SOLID_QUEUE_SKIP_RECURRING` for that role.
 That is also why the chart should not set `R3X_RUNTIME_PROFILE`: the command
 already chooses the correct runtime profile. `workflow_cli` is only for the
 local/operator `bin/workflow` wrapper and is not something pods should set
