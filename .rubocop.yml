@@ -73,6 +73,8 @@ R3x/PreferR3xEnv:
   Include:
     - 'app/**/*.rb'
     - 'lib/**/*.rb'
+    - 'config/initializers/**/*.rb'
+    - 'config/puma.rb'
 
 R3x/TopLevelGoogleConstants:
   Enabled: true
@@ -86,10 +88,12 @@ R3x/NoRequireAutoloadedFile:
     - 'lib/**/*.rb'
   AutoloadPaths:
     - 'app/controllers'
+    - 'app/controllers/concerns'
     - 'app/helpers'
     - 'app/jobs'
     - 'app/lib'
     - 'app/models'
+    - 'app/models/concerns'
     - 'lib'
   IgnoredPaths:
     - 'lib/assets'

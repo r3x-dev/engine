@@ -9,14 +9,14 @@ module R3x
         enabled?(solid_queue_in_puma) ? :load : :load_and_schedule
       end
 
-      def boot_server!(solid_queue_in_puma: ENV.fetch("SOLID_QUEUE_IN_PUMA", "true"), boot: Boot)
+      def boot_server!(solid_queue_in_puma: R3x::Env.fetch("SOLID_QUEUE_IN_PUMA") || true, boot: Boot)
         return unless enabled?(solid_queue_in_puma)
 
         boot.load_and_schedule!
       end
 
       def start_jobs!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        dispatch_boot!(jobs_boot_action(solid_queue_in_puma: env["SOLID_QUEUE_IN_PUMA"]), boot:)
+        dispatch_boot!(jobs_boot_action(solid_queue_in_puma: env["SOLID_QUEUE_IN_PUMA"].presence), boot:)
         cli.start(argv)
       end
 

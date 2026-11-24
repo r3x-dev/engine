@@ -43,6 +43,14 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     end
   end
 
+  test "uses the default SQLite production path when the override is blank" do
+    with_env("R3X_DATABASE_URL" => nil, "R3X_DATABASE_PATH" => " ") do
+      production = database_config.fetch("production").fetch("primary")
+
+      assert_equal "storage/production.sqlite3", production.fetch("database")
+    end
+  end
+
   private
 
   def database_config

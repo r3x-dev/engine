@@ -26,6 +26,10 @@ module RuboCop
         MSG = "Use R3x::Env.fetch / fetch! / secure_fetch / fetch_boolean / present? instead of reading ENV directly."
         RESTRICT_ON_SEND = %i[[] fetch key? present?].freeze
 
+        # Add unprefixed flags owned by R3x that treat blank as unset.
+        # Framework and tooling keys follow their own contracts.
+        CONFIG_KEYS = %w[FLIGHTDECK_AUTH_ENABLED SOLID_QUEUE_IN_PUMA].freeze
+
         def_node_matcher :direct_env_read, <<~PATTERN
           (send (const {nil? cbase} :ENV) {:[] :fetch :key? :present?} $_ ...)
         PATTERN
@@ -33,7 +37,7 @@ module RuboCop
         def on_send(node)
           key = direct_env_read(node)
           return unless key
-          return unless integration_client? || (key.str_type? && r3x_env_key?(key.value))
+          return unless integration_client? || (key.str_type? && application_key?(key.value))
 
           add_offense(node)
         end
@@ -44,8 +48,8 @@ module RuboCop
           config.path_relative_to_config(processed_source.file_path).start_with?("app/lib/r3x/client/")
         end
 
-        def r3x_env_key?(value)
-          value.start_with?("R3X_")
+        def application_key?(value)
+          value.start_with?("R3X_") || CONFIG_KEYS.include?(value)
         end
       end
     end

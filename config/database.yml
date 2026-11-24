@@ -46,5 +46,5 @@ production:
     url: <%= ENV["R3X_DATABASE_URL"] %>
     <% else %>
     adapter: sqlite3
-    database: <%= ENV.fetch("R3X_DATABASE_PATH", "storage/production.sqlite3") %>
+    database: <%= ENV["R3X_DATABASE_PATH"].presence || "storage/production.sqlite3" %>
     <% end %>

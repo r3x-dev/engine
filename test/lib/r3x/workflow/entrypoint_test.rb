@@ -31,12 +31,24 @@ module R3x
         assert_equal [:load_and_schedule], calls
       end
 
+      test "blank Solid Queue configuration keeps the combined Puma default" do
+        previous = ENV["SOLID_QUEUE_IN_PUMA"]
+        ENV["SOLID_QUEUE_IN_PUMA"] = ""
+        calls = []
+
+        Entrypoint.boot_server!(boot: build_boot_double(calls))
+
+        assert_equal [:load_and_schedule], calls
+      ensure
+        ENV["SOLID_QUEUE_IN_PUMA"] = previous
+      end
+
       test "start_jobs dispatches boot before starting the cli" do
         calls = []
         boot = build_boot_double(calls)
         cli = build_cli_double(calls)
 
-        Entrypoint.start_jobs!(argv: ["--skip-daemon"], env: {}, boot:, cli:)
+        Entrypoint.start_jobs!(argv: ["--skip-daemon"], env: { "SOLID_QUEUE_IN_PUMA" => " " }, boot:, cli:)
         Entrypoint.start_jobs!(argv: ["--skip-daemon"], env: { "SOLID_QUEUE_IN_PUMA" => "true" }, boot:, cli:)
 
         assert_equal [

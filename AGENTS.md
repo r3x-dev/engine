@@ -223,6 +223,7 @@ affected state and the rollout boundary. Do not cancel jobs without authorizatio
 
 - Required env: `R3x::Env.fetch!("KEY")`. Optional env: `R3x::Env.fetch("KEY")`.
 - Do not use direct `ENV[...]` patterns that let blank strings through.
+- When adding an unprefixed R3x flag, check whether it belongs in [PreferR3xEnv's `CONFIG_KEYS`](.rubocop/cop/r3x/prefer_r3x_env.rb).
 - Keep `docs/environment.md` synchronized when adding, renaming, or removing env vars.
 - Clients with env-name overrides should expose provider-level defaults and validate variants with underscore-suffixed prefixes, e.g. `R3x::Env.secure_fetch(api_key_env, prefix: "#{DEFAULT_API_KEY_ENV}_")`.
 
