@@ -25,9 +25,6 @@ gem "rss", require: false
 gem "ruby_llm", require: false
 gem "schematist", require: false
 
-# Google Translate API
-gem "google-cloud-translate", require: false
-
 # Google OAuth and API integration
 gem "googleauth", require: false
 gem "google-apis-calendar_v3", require: false

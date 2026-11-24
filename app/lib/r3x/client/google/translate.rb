@@ -3,6 +3,7 @@
 module R3x
   module Client
     module Google
+      # Google Translate API
       class Translate
         API_URL = "https://translation.googleapis.com/language/translate/v2"
 
