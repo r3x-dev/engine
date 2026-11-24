@@ -14,6 +14,7 @@ class WorkflowBootTest < ActiveSupport::TestCase
     FileUtils.mkdir_p(script_path.dirname)
     File.write(script_path, <<~RUBY)
       require_relative "../config/environment"
+      abort "Web profile did not load Puma" unless defined?(Puma)
       ENV.delete("R3X_WORKFLOW_PATHS")
 
       module R3x
@@ -38,7 +39,7 @@ class WorkflowBootTest < ActiveSupport::TestCase
 
     command_output = run_command(
       "bundle exec ruby #{Shellwords.escape(script_path.to_s)} 2>&1",
-      env: { "RAILS_ENV" => "production", "SOLID_QUEUE_IN_PUMA" => "false" },
+      env: { "RAILS_ENV" => "production", "R3X_RUNTIME_PROFILE" => "web", "SOLID_QUEUE_IN_PUMA" => "false" },
     )
 
     assert_predicate $?, :success?, "server hook command failed: #{command_output}"

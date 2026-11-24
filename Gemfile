@@ -8,8 +8,6 @@ gem "rails", "~> 8.1.2"
 gem "sqlite3", ">= 2.1"
 # Use PostgreSQL as an alternative database adapter
 gem "pg", "~> 1.1"
-# Use the Puma web server [https://github.com/puma/puma]
-gem "puma", ">= 5.0"
 
 # HTTP client
 gem "httpx"
@@ -45,6 +43,9 @@ gem "solid_queue"
 gem "highline", require: false
 
 group :web do
+  # Use the Puma web server [https://github.com/puma/puma]
+  gem "puma", ">= 5.0"
+
   # Solid Queue dashboard
   gem "solid_queue-flightdeck"
   gem "heroicon"
