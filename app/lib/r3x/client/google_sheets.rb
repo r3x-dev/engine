@@ -5,8 +5,7 @@ module R3x
     class GoogleSheets
       def initialize(spreadsheet_id:, project:)
         @spreadsheet_id = spreadsheet_id
-        @project = project
-        @service = build_service
+        @service = build_service(project)
       end
 
       def read_rows(range:, as_hashes: false)
@@ -25,9 +24,9 @@ module R3x
 
       private
 
-      attr_reader :spreadsheet_id, :project, :service
+      attr_reader :spreadsheet_id, :service
 
-      def build_service
+      def build_service(project)
         R3x::Client::GoogleAuth.require_sheets!
 
         service = ::Google::Apis::SheetsV4::SheetsService.new

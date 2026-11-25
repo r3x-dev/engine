@@ -45,9 +45,7 @@ class GoogleOAuthCLITest < ActiveSupport::TestCase
     R3x::Env.stubs(:fetch).with("GOOGLE_CLIENT_ID_MISSING").returns(nil)
     @cli.expects(:interactive_scope_selection).never
 
-    assert_raises(SystemExit) do
-      capture_io { @cli.authorize }
-    end
+    capture_io { assert_raises(SystemExit) { @cli.authorize } }
   end
 
   test "authorize fails fast before scope selection when GOOGLE_CLIENT_SECRET is missing" do
@@ -58,9 +56,7 @@ class GoogleOAuthCLITest < ActiveSupport::TestCase
 
     @cli.expects(:interactive_scope_selection).never
 
-    assert_raises(SystemExit) do
-      capture_io { @cli.authorize }
-    end
+    capture_io { assert_raises(SystemExit) { @cli.authorize } }
   end
 
   test "authorize requests consent and prints a returned refresh token" do
@@ -80,15 +76,15 @@ class GoogleOAuthCLITest < ActiveSupport::TestCase
   test "authorize aborts when token exchange does not return a refresh token" do
     stub_token_exchange(refresh_token: nil)
 
-    error = assert_raises(SystemExit) do
-      with_oauth_credentials do
-        capture_io do
+    with_oauth_credentials do
+      capture_io do
+        error = assert_raises(SystemExit) do
           @cli.send(:authorize_project, project: "TESTPROJ", scope_aliases: "gmail.send")
         end
+
+        assert_equal 1, error.status
       end
     end
-
-    assert_equal 1, error.status
   end
 
   test "extract_code_from_url extracts code from redirect URL" do
@@ -98,29 +94,20 @@ class GoogleOAuthCLITest < ActiveSupport::TestCase
   end
 
   test "extract_code_from_url aborts when code is missing" do
-    assert_raises(SystemExit) do
-      capture_io { @cli.send(:extract_code_from_url, "http://localhost/?error=access_denied") }
-    end
+    capture_io { assert_raises(SystemExit) { @cli.send(:extract_code_from_url, "http://localhost/?error=access_denied") } }
   end
 
   test "extract_code_from_url aborts on invalid URL" do
-    assert_raises(SystemExit) do
-      capture_io { @cli.send(:extract_code_from_url, "not-a-url") }
-    end
+    capture_io { assert_raises(SystemExit) { @cli.send(:extract_code_from_url, "not-a-url") } }
   end
 
   test "current_scopes prints granted scopes and aliases" do
-    fake_client = Struct.new(:access_token) do
-      def fetch_access_token!
-        true
-      end
-    end.new("access-token")
+    stub_token_exchange(refresh_token: nil)
 
     @cli.stubs(:options).returns({ "project" => "TESTPROJ" })
     R3x::Env.stubs(:fetch).with("GOOGLE_CLIENT_ID_TESTPROJ").returns("client-id")
     R3x::Env.stubs(:fetch).with("GOOGLE_CLIENT_SECRET_TESTPROJ").returns("client-secret")
     R3x::Env.stubs(:fetch).with("GOOGLE_REFRESH_TOKEN_TESTPROJ").returns("refresh-token")
-    Signet::OAuth2::Client.stubs(:new).returns(fake_client)
 
     stub_request(:get, "https://oauth2.googleapis.com/tokeninfo")
       .with(query: { "access_token" => "access-token" })
