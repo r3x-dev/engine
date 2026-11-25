@@ -184,6 +184,11 @@ Minitest/AssertPredicate:
 Minitest/RefutePredicate:
   Enabled: true
 
+R3x/AssertNotPredicate:
+  Enabled: true
+  Include:
+    - 'test/**/*_test.rb'
+
 Minitest/AssertRaisesCompoundBody:
   Enabled: true
 
