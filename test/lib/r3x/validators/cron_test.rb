@@ -38,7 +38,7 @@ module R3x
       test "rejects invalid cron" do
         model = DummyModel.new(cron: "invalid cron")
 
-        assert_not model.valid?
+        assert_not_predicate model, :valid?
         assert_includes model.errors[:cron], "is not a valid cron expression"
       end
 

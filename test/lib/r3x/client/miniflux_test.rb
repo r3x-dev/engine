@@ -336,25 +336,21 @@ module R3x
       end
 
       test "update_entries rejects empty ids" do
-        error = assert_raises(ArgumentError) do
-          with_client_env do
-            Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
-              .update_entries(entry_ids: [], status: "read")
-          end
-        end
+        with_client_env do
+          client = Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
+          error = assert_raises(ArgumentError) { client.update_entries(entry_ids: [], status: "read") }
 
-        assert_equal "entry_ids must not be empty", error.message
+          assert_equal "entry_ids must not be empty", error.message
+        end
       end
 
       test "update_entries requires an update" do
-        error = assert_raises(ArgumentError) do
-          with_client_env do
-            Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
-              .update_entries(entry_ids: [123])
-          end
-        end
+        with_client_env do
+          client = Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
+          error = assert_raises(ArgumentError) { client.update_entries(entry_ids: [123]) }
 
-        assert_equal "status or starred is required", error.message
+          assert_equal "status or starred is required", error.message
+        end
       end
 
       test "context client builds miniflux client" do

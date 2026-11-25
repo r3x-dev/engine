@@ -89,14 +89,14 @@ module R3x
       test "ActiveModel form rejects invalid URL" do
         model = DummyModel.new(url: "not a url")
 
-        assert_not model.valid?
+        assert_not_predicate model, :valid?
         assert_includes model.errors[:url], "url: 'not a url' is not a valid HTTP/HTTPS URL"
       end
 
       test "ActiveModel form rejects blank when not allowed" do
         model = DummyModel.new(url: nil)
 
-        assert_not model.valid?
+        assert_not_predicate model, :valid?
       end
 
       test "ActiveModel form allows blank when configured" do

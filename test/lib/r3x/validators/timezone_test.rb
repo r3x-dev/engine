@@ -78,7 +78,7 @@ module R3x
       test "ActiveModel form rejects invalid timezone" do
         model = DummyModel.new(timezone: "Mars/Olympus")
 
-        assert_not model.valid?
+        assert_not_predicate model, :valid?
         assert_includes model.errors[:timezone], "timezone: 'Mars/Olympus' is not a valid timezone"
       end
     end
