@@ -51,20 +51,5 @@ module R3x
       assert_equal "r3x.run_active_job_id=aj-123", Log.tag(Log::RUN_ACTIVE_JOB_ID_TAG, "aj-123")
       assert_nil Log.tag(Log::RUN_ACTIVE_JOB_ID_TAG, nil)
     end
-
-    private
-
-    def with_env(overrides)
-      original = {}
-      overrides.each do |key, value|
-        original[key] = ENV[key]
-        ENV[key] = value
-      end
-      yield
-    ensure
-      original.each do |key, value|
-        ENV[key] = value
-      end
-    end
   end
 end

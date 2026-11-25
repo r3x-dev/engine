@@ -8,13 +8,18 @@ module R3x
     class CliTest < ActiveSupport::TestCase
       include ActiveJob::TestHelper
 
+      def run
+        with_env(
+          "R3X_WORKFLOW_PATHS" => Rails.root.join("test/fixtures/workflows").to_s,
+          "R3X_DRY_RUN"        => nil,
+          "R3X_SKIP_CACHE"     => nil,
+        ) { super }
+      end
+
       setup do
         @fixture_dir = Rails.root.join("test/fixtures/workflows")
         @fixture_path = @fixture_dir.join("test_workflow/workflow.rb")
         @continuable_fixture_path = @fixture_dir.join("continuable_workflow/workflow.rb")
-        @original_run_env = %w[R3X_DRY_RUN R3X_SKIP_CACHE].to_h { |key| [key, ENV.delete(key)] }
-        @original_workflow_paths = ENV["R3X_WORKFLOW_PATHS"]
-        ENV["R3X_WORKFLOW_PATHS"] = @fixture_dir.to_s
         R3x::Workflow::PackLoader.load!(rebuild_registry: true)
         Workflows::ContinuableWorkflow.reset_events!
         Workflows::CallbackWorkflow::EVENTS.clear
@@ -22,8 +27,6 @@ module R3x
       end
 
       teardown do
-        ENV["R3X_WORKFLOW_PATHS"] = @original_workflow_paths
-        @original_run_env.each { |key, value| ENV[key] = value }
         R3x::Workflow::Registry.reset!
       end
 
@@ -291,16 +294,16 @@ module R3x
           assert_equal "false", ENV["R3X_DISCORD_DRY_RUN"]
           assert_equal "false", ENV["R3X_MINIFLUX_DRY_RUN"]
 
-          ENV["R3X_DRY_RUN"] = "true"
-          result = cli.run(path, wait: false)
+          with_env("R3X_DRY_RUN" => "true") do
+            result = cli.run(path, wait: false)
 
-          assert_not_requested delivery
-          assert_not_requested acknowledgment
-          assert_requested reads, times: 2
-          assert result.fetch("explicit_dry_run")
-          assert result.fetch("thread_dry_run")
+            assert_not_requested delivery
+            assert_not_requested acknowledgment
+            assert_requested reads, times: 2
+            assert result.fetch("explicit_dry_run")
+            assert result.fetch("thread_dry_run")
+          end
 
-          ENV["R3X_DRY_RUN"] = "false"
           output.truncate(0)
           output.rewind
           result = cli.run(path, wait: false)
@@ -396,12 +399,13 @@ module R3x
             end
           RUBY
 
-          ENV["R3X_WORKFLOW_PATHS"] = [broken_dir, @fixture_dir.to_s].join(File::PATH_SEPARATOR)
-          output = StringIO.new
+          with_env("R3X_WORKFLOW_PATHS" => [broken_dir, @fixture_dir.to_s].join(File::PATH_SEPARATOR)) do
+            output = StringIO.new
 
-          Cli.new(stdout: output).run(@fixture_path.to_s)
+            Cli.new(stdout: output).run(@fixture_path.to_s)
 
-          assert_includes output.string, "Running with dry run by default: #{@fixture_path}"
+            assert_includes output.string, "Running with dry run by default: #{@fixture_path}"
+          end
         end
       end
 
@@ -446,14 +450,6 @@ module R3x
           "MINIFLUX_URL"        => "https://miniflux.test",
           "MINIFLUX_API_KEY"    => "test-key",
         }.merge(overrides), &)
-      end
-
-      def with_env(values)
-        originals = ENV.to_h.slice(*values.keys)
-        values.each { |key, value| ENV[key] = value }
-        yield
-      ensure
-        values.each_key { |key| ENV[key] = originals[key] }
       end
     end
   end

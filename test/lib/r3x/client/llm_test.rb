@@ -51,16 +51,13 @@ module R3x
         end
       end
 
-      setup do
-        @original_env = ENV.to_h
-        ENV["GEMINI_API_KEY_R3X_TEST"] = "gemini-key"
-        ENV["OPENAI_API_KEY_R3X_TEST"] = "openai-key"
-        ENV["OPENCODE_GO_API_KEY_R3X_TEST"] = "opencode-key"
-        ENV["OPENCODE_GO_API_KEY_R3X_OTHER"] = "other-opencode-key"
-      end
-
-      teardown do
-        ENV.replace(@original_env)
+      def run
+        with_env(
+          "GEMINI_API_KEY_R3X_TEST"       => "gemini-key",
+          "OPENAI_API_KEY_R3X_TEST"       => "openai-key",
+          "OPENCODE_GO_API_KEY_R3X_TEST"  => "opencode-key",
+          "OPENCODE_GO_API_KEY_R3X_OTHER" => "other-opencode-key",
+        ) { super }
       end
 
       test "judge sends ordered high detail images to OpenAI Decisions and returns a typed choice" do

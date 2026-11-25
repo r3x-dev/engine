@@ -43,13 +43,14 @@ module R3x
         with_env("R3X_DISCORD_DRY_RUN" => "false", "DISCORD_WEBHOOK_URL" => nil) do
           client = Discord.new
           %w[first second].each do |path|
-            ENV["DISCORD_WEBHOOK_URL"] = "https://discord.test/#{path}?wait=false"
-            request = stub_request(:post, "https://discord.test/#{path}?wait=true")
-              .to_return(body: { id: "message-123" }.to_json, headers: { "Content-Type" => "application/json" })
+            with_env("DISCORD_WEBHOOK_URL" => "https://discord.test/#{path}?wait=false") do
+              request = stub_request(:post, "https://discord.test/#{path}?wait=true")
+                .to_return(body: { id: "message-123" }.to_json, headers: { "Content-Type" => "application/json" })
 
-            client.deliver(content: "Hello Discord")
+              client.deliver(content: "Hello Discord")
 
-            assert_requested request
+              assert_requested request
+            end
           end
         end
       end
@@ -179,16 +180,6 @@ module R3x
         assert_raises(ArgumentError) do
           Discord.new(webhook_url_env: "")
         end
-      end
-
-      private
-
-      def with_env(hash)
-        originals = hash.each_with_object({}) { |(k, _), memo| memo[k] = ENV[k] }
-        hash.each { |k, v| ENV[k] = v }
-        yield
-      ensure
-        originals.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
       end
     end
   end

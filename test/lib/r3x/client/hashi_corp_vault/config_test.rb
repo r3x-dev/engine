@@ -8,54 +8,53 @@ module R3x
       include VaultTestHelpers
 
       test "configured? returns true when both env vars are set" do
-        ENV["R3X_VAULT_ADDR"] = "https://vault.test"
-        ENV["R3X_VAULT_TOKEN"] = "test-token"
-        ENV.delete("R3X_VAULT_AUTH_METHOD")
-        ENV.delete("R3X_VAULT_KUBERNETES_ROLE")
-
-        assert_predicate HashiCorpVault, :configured?
+        with_env(
+          "R3X_VAULT_ADDR"            => "https://vault.test",
+          "R3X_VAULT_TOKEN"           => "test-token",
+          "R3X_VAULT_AUTH_METHOD"     => nil,
+          "R3X_VAULT_KUBERNETES_ROLE" => nil,
+        ) do
+          assert_predicate HashiCorpVault, :configured?
+        end
       end
 
       test "configured? returns true when kubernetes auth is configured" do
-        ENV["R3X_VAULT_ADDR"] = "https://vault.test"
-        ENV.delete("R3X_VAULT_TOKEN")
-        ENV["R3X_VAULT_AUTH_METHOD"] = "kubernetes"
-        ENV["R3X_VAULT_KUBERNETES_ROLE"] = "r3x"
-
-        assert_predicate HashiCorpVault, :configured?
+        with_env(
+          "R3X_VAULT_ADDR"            => "https://vault.test",
+          "R3X_VAULT_TOKEN"           => nil,
+          "R3X_VAULT_AUTH_METHOD"     => "kubernetes",
+          "R3X_VAULT_KUBERNETES_ROLE" => "r3x",
+        ) do
+          assert_predicate HashiCorpVault, :configured?
+        end
       end
 
       test "configured? returns false when VAULT_ADDR is missing" do
-        ENV.delete("R3X_VAULT_ADDR")
-        ENV["R3X_VAULT_TOKEN"] = "test-token"
-
-        assert_not_predicate HashiCorpVault, :configured?
+        with_env("R3X_VAULT_ADDR" => nil, "R3X_VAULT_TOKEN" => "test-token") do
+          assert_not_predicate HashiCorpVault, :configured?
+        end
       end
 
       test "configured? returns false when VAULT_TOKEN is missing" do
-        ENV["R3X_VAULT_ADDR"] = "https://vault.test"
-        ENV.delete("R3X_VAULT_TOKEN")
-
-        assert_not_predicate HashiCorpVault, :configured?
+        with_env("R3X_VAULT_ADDR" => "https://vault.test", "R3X_VAULT_TOKEN" => nil) do
+          assert_not_predicate HashiCorpVault, :configured?
+        end
       end
 
       test "configured? returns false when env vars are blank" do
-        ENV["R3X_VAULT_ADDR"] = ""
-        ENV["R3X_VAULT_TOKEN"] = ""
-
-        assert_not_predicate HashiCorpVault, :configured?
+        with_env("R3X_VAULT_ADDR" => "", "R3X_VAULT_TOKEN" => "") do
+          assert_not_predicate HashiCorpVault, :configured?
+        end
       end
 
       test "configured? raises for unsupported auth method" do
-        ENV["R3X_VAULT_ADDR"] = "https://vault.test"
-        ENV.delete("R3X_VAULT_TOKEN")
-        ENV["R3X_VAULT_AUTH_METHOD"] = "kerberos"
+        with_env("R3X_VAULT_ADDR" => "https://vault.test", "R3X_VAULT_TOKEN" => nil, "R3X_VAULT_AUTH_METHOD" => "kerberos") do
+          error = assert_raises(ArgumentError) do
+            HashiCorpVault.configured?
+          end
 
-        error = assert_raises(ArgumentError) do
-          HashiCorpVault.configured?
+          assert_equal 'Unsupported Vault auth method: "kerberos"', error.message
         end
-
-        assert_equal 'Unsupported Vault auth method: "kerberos"', error.message
       end
     end
   end

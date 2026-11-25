@@ -417,14 +417,6 @@ module R3x
           &
         )
       end
-
-      def with_env(hash)
-        originals = hash.each_with_object({}) { |(key, _), memo| memo[key] = ENV[key] }
-        hash.each { |key, value| ENV[key] = value }
-        yield
-      ensure
-        originals.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
-      end
     end
   end
 end

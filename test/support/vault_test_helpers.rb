@@ -4,17 +4,6 @@ require "base64"
 require "tempfile"
 
 module VaultTestHelpers
-  ENV_KEYS = %w[
-    R3X_VAULT_ADDR
-    R3X_VAULT_TOKEN
-    R3X_VAULT_SECRETS_PATH
-    R3X_VAULT_AUTH_METHOD
-    R3X_VAULT_KUBERNETES_ROLE
-    R3X_VAULT_KUBERNETES_AUTH_PATH
-    R3X_VAULT_KUBERNETES_TOKEN_PATH
-    GEMINI_API_KEY_TEST
-  ].freeze
-
   def self.included(base)
     base.setup :prepare_vault_test_env
     base.teardown :cleanup_vault_test_env
@@ -23,24 +12,12 @@ module VaultTestHelpers
   private
 
   def prepare_vault_test_env
-    @original_vault_env = snapshot_vault_env
     reset_vault_singleton
   end
 
   def cleanup_vault_test_env
-    restore_vault_env
     WebMock.reset!
     reset_vault_singleton
-  end
-
-  def snapshot_vault_env
-    ENV_KEYS.index_with { |key| ENV[key] }
-  end
-
-  def restore_vault_env
-    @original_vault_env.each do |key, value|
-      ENV[key] = value
-    end
   end
 
   def with_service_account_token(token)

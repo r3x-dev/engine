@@ -8,8 +8,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
   WORKFLOW_JOB_CLASS_NAME = DashboardTestWorkflows.ensure_class("TestWorkflow").freeze
 
   setup do
-    @original_logs_provider = ENV["R3X_LOGS_PROVIDER"]
-    @original_victoria_logs_url = ENV["R3X_VICTORIA_LOGS_URL"]
     clear_tables
     clear_enqueued_jobs
     @trigger = "schedule:abc123".freeze
@@ -29,11 +27,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
       created_at: 10.minutes.ago,
       updated_at: 1.minute.ago,
     )
-  end
-
-  teardown do
-    ENV["R3X_LOGS_PROVIDER"] = @original_logs_provider
-    ENV["R3X_VICTORIA_LOGS_URL"] = @original_victoria_logs_url
   end
 
   test "root renders overview dashboard" do
@@ -241,19 +234,19 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "workflow detail renders trigger and recent runs" do
-    ENV.delete("R3X_LOGS_PROVIDER")
+    with_env("R3X_LOGS_PROVIDER" => nil) do
+      get "/workflows/test_workflow"
 
-    get "/workflows/test_workflow"
-
-    assert_response :success
-    assert_includes response.body, "Overview"
-    assert_includes response.body, "View all runs"
-    assert_includes response.body, "Last run"
-    assert_includes response.body, "Last seen"
-    assert_includes response.body, "Triggers"
-    assert_includes response.body, @trigger
-    assert_includes response.body, "Run now"
-    assert_not_includes response.body, "Recent logs"
+      assert_response :success
+      assert_includes response.body, "Overview"
+      assert_includes response.body, "View all runs"
+      assert_includes response.body, "Last run"
+      assert_includes response.body, "Last seen"
+      assert_includes response.body, "Triggers"
+      assert_includes response.body, @trigger
+      assert_includes response.body, "Run now"
+      assert_not_includes response.body, "Recent logs"
+    end
   end
 
   test "workflow detail shows latest failure shortcut when a failed run exists" do
@@ -401,31 +394,30 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "workflow run detail shows full error and navigation" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      failed_job = DashboardJobRows.create_job!(
+        job_class_name: WORKFLOW_JOB_CLASS_NAME,
+        arguments: [@trigger],
+        created_at: 5.minutes.ago,
+        updated_at: 30.seconds.ago,
+      )
+      SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom\nstack line 1\nstack line 2", created_at: 30.seconds.ago)
 
-    failed_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: [@trigger],
-      created_at: 5.minutes.ago,
-      updated_at: 30.seconds.ago,
-    )
-    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom\nstack line 1\nstack line 2", created_at: 30.seconds.ago)
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(status: 200, body: "")
 
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(status: 200, body: "")
+      get "/workflow-runs/#{failed_job.id}"
 
-    get "/workflow-runs/#{failed_job.id}"
-
-    assert_response :success
-    assert_includes response.body, "Failure summary"
-    assert_includes response.body, "Full error"
-    assert_includes response.body, "Logs"
-    assert_includes response.body, "Advanced details"
-    assert_includes response.body, "stack line 1"
-    assert_includes response.body, "Overview"
-    assert_includes response.body, 'class="panel stack panel-spaced"'
-    assert_match(/<dt>Finished<\/dt>\s*<dd><time[^>]*>\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2}/, response.body)
+      assert_response :success
+      assert_includes response.body, "Failure summary"
+      assert_includes response.body, "Full error"
+      assert_includes response.body, "Logs"
+      assert_includes response.body, "Advanced details"
+      assert_includes response.body, "stack line 1"
+      assert_includes response.body, "Overview"
+      assert_includes response.body, 'class="panel stack panel-spaced"'
+      assert_match(/<dt>Finished<\/dt>\s*<dd><time[^>]*>\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2}/, response.body)
+    end
   end
 
   test "workflow run detail preserves full long single-line errors" do
@@ -514,271 +506,260 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "workflow run detail renders compact log messages without repeated correlation tags" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(
+          status: 200,
+          body: {
+            "_time"                     => "2026-04-15T12:00:01Z",
+            "_msg"                      => MultiJSON.generate(
+              "level"   => "info",
+              "message" => "[r3x.run_active_job_id=#{@job.active_job_id}] [r3x.workflow_key=test_workflow] [r3x.trigger_key=#{@trigger}] [#{WORKFLOW_JOB_CLASS_NAME}] Running workflow trigger_type=schedule",
+            ),
+            "kubernetes.container_name" => "app",
+            "kubernetes.pod_name"       => "r3x-jobs-123",
+          }.to_json + "\n",
+        )
 
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(
-        status: 200,
-        body: {
-          "_time"                     => "2026-04-15T12:00:01Z",
-          "_msg"                      => MultiJSON.generate(
-            "level"   => "info",
-            "message" => "[r3x.run_active_job_id=#{@job.active_job_id}] [r3x.workflow_key=test_workflow] [r3x.trigger_key=#{@trigger}] [#{WORKFLOW_JOB_CLASS_NAME}] Running workflow trigger_type=schedule",
-          ),
-          "kubernetes.container_name" => "app",
-          "kubernetes.pod_name"       => "r3x-jobs-123",
-        }.to_json + "\n",
-      )
+      get "/workflow-runs/#{@job.id}"
 
-    get "/workflow-runs/#{@job.id}"
-
-    assert_response :success
-    assert_includes response.body, "Running workflow trigger_type=schedule"
-    assert_includes response.body, "12:00:01"
-    assert_includes response.body, "log-time"
-    assert_includes response.body, "log-message"
-    assert_includes response.body, "log-level"
-    assert_includes response.body, "INFO"
-    assert_not_includes response.body, "log-meta"
-    assert_not_includes response.body, "r3x-jobs-123 / app"
-    assert_not_includes response.body, "[r3x.run_active_job_id="
-    assert_not_includes response.body, "[r3x.workflow_key=test_workflow]"
-    assert_not_includes response.body, "[#{WORKFLOW_JOB_CLASS_NAME}]"
+      assert_response :success
+      assert_includes response.body, "Running workflow trigger_type=schedule"
+      assert_includes response.body, "12:00:01"
+      assert_includes response.body, "log-time"
+      assert_includes response.body, "log-message"
+      assert_includes response.body, "log-level"
+      assert_includes response.body, "INFO"
+      assert_not_includes response.body, "log-meta"
+      assert_not_includes response.body, "r3x-jobs-123 / app"
+      assert_not_includes response.body, "[r3x.run_active_job_id="
+      assert_not_includes response.body, "[r3x.workflow_key=test_workflow]"
+      assert_not_includes response.body, "[#{WORKFLOW_JOB_CLASS_NAME}]"
+    end
   end
 
   test "workflow run detail renders logs immediately when configured" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(status: 200, body: "")
 
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(status: 200, body: "")
+      get "/workflow-runs/#{@job.id}"
 
-    get "/workflow-runs/#{@job.id}"
-
-    assert_response :success
-    assert_includes response.body, "Logs"
-    assert_includes response.body, "No indexed logs were found for this run in its execution window."
-    assert_not_includes response.body, "Hide logs"
-    assert_not_includes response.body, "Load logs"
-    assert_select "section.logs-placeholder-panel", count: 0
+      assert_response :success
+      assert_includes response.body, "Logs"
+      assert_includes response.body, "No indexed logs were found for this run in its execution window."
+      assert_not_includes response.body, "Hide logs"
+      assert_not_includes response.body, "Load logs"
+      assert_select "section.logs-placeholder-panel", count: 0
+    end
   end
 
   test "running workflow run logs show waiting state before first line arrives" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      running_job = DashboardJobRows.create_job!(
+        job_class_name: WORKFLOW_JOB_CLASS_NAME,
+        arguments: [@trigger],
+        active_job_id: "aj-running-empty",
+        created_at: 1.minute.ago,
+        updated_at: 30.seconds.ago,
+      )
+      claim_job!(running_job)
 
-    running_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: [@trigger],
-      active_job_id: "aj-running-empty",
-      created_at: 1.minute.ago,
-      updated_at: 30.seconds.ago,
-    )
-    claim_job!(running_job)
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(status: 200, body: "")
 
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(status: 200, body: "")
+      get "/workflow-runs/#{running_job.id}"
 
-    get "/workflow-runs/#{running_job.id}"
-
-    assert_response :success
-    assert_includes response.body, "Waiting for first log line..."
-    assert_includes response.body, "Last updated --:--:--"
+      assert_response :success
+      assert_includes response.body, "Waiting for first log line..."
+      assert_includes response.body, "Last updated --:--:--"
+    end
   end
 
   test "queued workflow run logs auto-refresh while waiting" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      queued_job = DashboardJobRows.create_job!(
+        job_class_name: WORKFLOW_JOB_CLASS_NAME,
+        arguments: [@trigger],
+        active_job_id: "aj-queued",
+        created_at: 1.minute.ago,
+        updated_at: 30.seconds.ago,
+      )
 
-    queued_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: [@trigger],
-      active_job_id: "aj-queued",
-      created_at: 1.minute.ago,
-      updated_at: 30.seconds.ago,
-    )
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(status: 200, body: "")
 
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(status: 200, body: "")
+      get "/workflow-runs/#{queued_job.id}"
 
-    get "/workflow-runs/#{queued_job.id}"
-
-    assert_response :success
-    assert_includes response.body, 'data-r3x-log-refresh="true"'
-    assert_includes response.body, "data-r3x-log-refresh-select"
-    assert_includes response.body, "data-r3x-log-live-indicator"
-    assert_includes response.body, "Live"
-    assert_includes response.body, 'value="30s" selected="selected"'
-    assert_includes response.body, "data-r3x-log-last-updated"
-    assert_includes response.body, "Waiting for first log line..."
-    assert_includes response.body, "/workflow-runs/#{queued_job.id}/logs"
+      assert_response :success
+      assert_includes response.body, 'data-r3x-log-refresh="true"'
+      assert_includes response.body, "data-r3x-log-refresh-select"
+      assert_includes response.body, "data-r3x-log-live-indicator"
+      assert_includes response.body, "Live"
+      assert_includes response.body, 'value="30s" selected="selected"'
+      assert_includes response.body, "data-r3x-log-last-updated"
+      assert_includes response.body, "Waiting for first log line..."
+      assert_includes response.body, "/workflow-runs/#{queued_job.id}/logs"
+    end
   end
 
   test "running workflow run logs auto-refresh while visible" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
-
-    running_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: [@trigger],
-      active_job_id: "aj-running",
-      created_at: 1.minute.ago,
-      updated_at: 30.seconds.ago,
-    )
-    claim_job!(running_job)
-
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(
-        status: 200,
-        body: {
-          "_time" => "2026-04-15T12:00:01Z",
-          "_msg"  => MultiJSON.generate("level" => "info", "message" => "[r3x.run_active_job_id=aj-running] Still working"),
-        }.to_json + "\n",
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      running_job = DashboardJobRows.create_job!(
+        job_class_name: WORKFLOW_JOB_CLASS_NAME,
+        arguments: [@trigger],
+        active_job_id: "aj-running",
+        created_at: 1.minute.ago,
+        updated_at: 30.seconds.ago,
       )
+      claim_job!(running_job)
 
-    get "/workflow-runs/#{running_job.id}"
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(
+          status: 200,
+          body: {
+            "_time" => "2026-04-15T12:00:01Z",
+            "_msg"  => MultiJSON.generate("level" => "info", "message" => "[r3x.run_active_job_id=aj-running] Still working"),
+          }.to_json + "\n",
+        )
 
-    assert_response :success
-    assert_includes response.body, 'data-r3x-log-refresh="true"'
-    assert_includes response.body, "data-r3x-log-refresh-select"
-    assert_includes response.body, "data-r3x-log-live-indicator"
-    assert_includes response.body, "Live"
-    assert_includes response.body, 'value="30s" selected="selected"'
-    assert_includes response.body, "data-r3x-log-last-updated"
-    assert_includes response.body, "12:00:01"
-    assert_includes response.body, "/workflow-runs/#{running_job.id}/logs"
-    assert_includes response.body, "Still working"
+      get "/workflow-runs/#{running_job.id}"
+
+      assert_response :success
+      assert_includes response.body, 'data-r3x-log-refresh="true"'
+      assert_includes response.body, "data-r3x-log-refresh-select"
+      assert_includes response.body, "data-r3x-log-live-indicator"
+      assert_includes response.body, "Live"
+      assert_includes response.body, 'value="30s" selected="selected"'
+      assert_includes response.body, "data-r3x-log-last-updated"
+      assert_includes response.body, "12:00:01"
+      assert_includes response.body, "/workflow-runs/#{running_job.id}/logs"
+      assert_includes response.body, "Still working"
+    end
   end
 
   %w[sleeping scheduled blocked].each do |status|
     test "#{status} workflow run logs remain refreshable" do
-      ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-      ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
-      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query").to_return(status: 200, body: "")
+      with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+        stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query").to_return(status: 200, body: "")
 
-      job = DashboardJobRows.create_job!(
-        job_class_name: WORKFLOW_JOB_CLASS_NAME,
-        arguments: [@trigger],
-        active_job_id: "aj-#{status}",
-        concurrency_key: "test-key",
-        created_at: 1.minute.ago,
-        scheduled_at: 1.hour.from_now,
-      )
-      SolidQueue::ReadyExecution.where(job_id: job.id).delete_all
-
-      if status == "blocked"
-        SolidQueue::ScheduledExecution.where(job_id: job.id).delete_all
-        SolidQueue::BlockedExecution.create!(
-          job_id: job.id,
-          queue_name: job.queue_name,
-          priority: job.priority,
+        job = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME,
+          arguments: [@trigger],
+          active_job_id: "aj-#{status}",
           concurrency_key: "test-key",
-          expires_at: 1.hour.from_now,
+          created_at: 1.minute.ago,
+          scheduled_at: 1.hour.from_now,
         )
-      else
-        job.update!(arguments: job.arguments.merge("resumptions" => 1)) if status == "sleeping"
-        SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: job.id).update!(
-          queue_name: job.queue_name, priority: job.priority, scheduled_at: job.scheduled_at,
-        )
+        SolidQueue::ReadyExecution.where(job_id: job.id).delete_all
+
+        if status == "blocked"
+          SolidQueue::ScheduledExecution.where(job_id: job.id).delete_all
+          SolidQueue::BlockedExecution.create!(
+            job_id: job.id,
+            queue_name: job.queue_name,
+            priority: job.priority,
+            concurrency_key: "test-key",
+            expires_at: 1.hour.from_now,
+          )
+        else
+          job.update!(arguments: job.arguments.merge("resumptions" => 1)) if status == "sleeping"
+          SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: job.id).update!(
+            queue_name: job.queue_name, priority: job.priority, scheduled_at: job.scheduled_at,
+          )
+        end
+        get "/workflow-runs/#{job.id}/logs"
+
+        assert_response :success
+        assert_select "#run-logs[data-r3x-run-status=?][data-r3x-log-refresh=?]", status, "true"
+        assert_select "select[data-r3x-log-refresh-select]", count: 1
+        assert_includes response.body, "/workflow-runs/#{job.id}/logs"
       end
-
-      get "/workflow-runs/#{job.id}/logs"
-
-      assert_response :success
-      assert_select "#run-logs[data-r3x-run-status=?][data-r3x-log-refresh=?]", status, "true"
-      assert_select "select[data-r3x-log-refresh-select]", count: 1
-      assert_includes response.body, "/workflow-runs/#{job.id}/logs"
     end
   end
 
   test "terminal workflow run logs do not auto-refresh" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(status: 200, body: "")
 
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(status: 200, body: "")
+      get "/workflow-runs/#{@job.id}"
 
-    get "/workflow-runs/#{@job.id}"
-
-    assert_response :success
-    assert_includes response.body, 'data-r3x-log-refresh="false"'
-    assert_select "select[data-r3x-log-refresh-select]", count: 0
-    assert_select "[data-r3x-log-refresh-status]", count: 0
+      assert_response :success
+      assert_includes response.body, 'data-r3x-log-refresh="false"'
+      assert_select "select[data-r3x-log-refresh-select]", count: 0
+      assert_select "[data-r3x-log-refresh-status]", count: 0
+    end
   end
 
   test "workflow run logs endpoint renders only refreshable panel" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
-
-    running_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: [@trigger],
-      active_job_id: "aj-running-panel",
-      created_at: 1.minute.ago,
-      updated_at: 30.seconds.ago,
-    )
-    claim_job!(running_job)
-
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(
-        status: 200,
-        body: {
-          "_time" => "2026-04-15T12:00:02Z",
-          "_msg"  => MultiJSON.generate("level" => "info", "message" => "[r3x.run_active_job_id=aj-running-panel] Fresh line"),
-        }.to_json + "\n",
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      running_job = DashboardJobRows.create_job!(
+        job_class_name: WORKFLOW_JOB_CLASS_NAME,
+        arguments: [@trigger],
+        active_job_id: "aj-running-panel",
+        created_at: 1.minute.ago,
+        updated_at: 30.seconds.ago,
       )
+      claim_job!(running_job)
 
-    get "/workflow-runs/#{running_job.id}/logs"
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(
+          status: 200,
+          body: {
+            "_time" => "2026-04-15T12:00:02Z",
+            "_msg"  => MultiJSON.generate("level" => "info", "message" => "[r3x.run_active_job_id=aj-running-panel] Fresh line"),
+          }.to_json + "\n",
+        )
 
-    assert_response :success
-    assert_includes response.body, 'id="run-logs"'
-    assert_includes response.body, 'data-r3x-log-refresh="true"'
-    assert_includes response.body, "Fresh line"
-    assert_not_includes response.body, "<html"
-    assert_not_includes response.body, "R3x Dashboard"
+      get "/workflow-runs/#{running_job.id}/logs"
+
+      assert_response :success
+      assert_includes response.body, 'id="run-logs"'
+      assert_includes response.body, 'data-r3x-log-refresh="true"'
+      assert_includes response.body, "Fresh line"
+      assert_not_includes response.body, "<html"
+      assert_not_includes response.body, "R3x Dashboard"
+    end
   end
 
   test "recent runs keeps run detail shortcut when logs are configured" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      get "/workflow-runs"
 
-    get "/workflow-runs"
-
-    assert_response :success
-    assert_includes response.body, "Open run"
-    assert_not_includes response.body, "logs=1"
+      assert_response :success
+      assert_includes response.body, "Open run"
+      assert_not_includes response.body, "logs=1"
+    end
   end
 
   test "recent runs hides log shortcut when provider-specific config is missing" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV.delete("R3X_VICTORIA_LOGS_URL")
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => nil) do
+      get "/workflow-runs"
 
-    get "/workflow-runs"
-
-    assert_response :success
-    assert_not_includes response.body, "View logs"
+      assert_response :success
+      assert_not_includes response.body, "View logs"
+    end
   end
 
   test "workflow run detail reports unsupported log provider" do
-    ENV["R3X_LOGS_PROVIDER"] = "unknown"
+    with_env("R3X_LOGS_PROVIDER" => "unknown") do
+      get "/workflow-runs/#{@job.id}", params: { logs: 1 }
 
-    get "/workflow-runs/#{@job.id}", params: { logs: 1 }
-
-    assert_response :success
-    assert_includes response.body, "Log query failed: Unsupported logs provider: unknown"
+      assert_response :success
+      assert_includes response.body, "Log query failed: Unsupported logs provider: unknown"
+    end
   end
 
   test "workflow detail does not show logs shortcut" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      get "/workflows/test_workflow"
 
-    get "/workflows/test_workflow"
-
-    assert_response :success
-    assert_not_includes response.body, "Load logs"
-    assert_not_includes response.body, "Hide logs"
-    assert_not_includes response.body, "Recent logs"
+      assert_response :success
+      assert_not_includes response.body, "Load logs"
+      assert_not_includes response.body, "Hide logs"
+      assert_not_includes response.body, "Recent logs"
+    end
   end
 
   test "workflow detail recent runs lead with trigger and omit workflow queue columns" do
@@ -905,25 +886,25 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "run status polling does not fetch optional logs" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
-    R3x::Dashboard::Logs.expects(:run_logs).never
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      R3x::Dashboard::Logs.expects(:run_logs).never
 
-    get "/workflow-runs/#{@job.id}.json"
+      get "/workflow-runs/#{@job.id}.json"
 
-    assert_response :success
-    assert_equal({ "status" => "finished" }, response.parsed_body)
+      assert_response :success
+      assert_equal({ "status" => "finished" }, response.parsed_body)
+    end
   end
 
   test "unfinished runs track status without a logs provider" do
-    ENV["R3X_LOGS_PROVIDER"] = nil
-    ENV["R3X_VICTORIA_LOGS_URL"] = nil
-    @job.update!(finished_at: nil)
+    with_env("R3X_LOGS_PROVIDER" => nil, "R3X_VICTORIA_LOGS_URL" => nil) do
+      @job.update!(finished_at: nil)
 
-    get "/workflow-runs/#{@job.id}"
+      get "/workflow-runs/#{@job.id}"
 
-    assert_response :success
-    assert_select "[data-r3x-run-tracking-url=?]", "/workflow-runs/#{@job.id}.json"
+      assert_response :success
+      assert_select "[data-r3x-run-tracking-url=?]", "/workflow-runs/#{@job.id}.json"
+    end
   end
 
   test "workflow detail displays failed admission errors and distinguishes admitted requests from run results" do

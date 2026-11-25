@@ -399,16 +399,6 @@ module R3x
           assert_equal RubyLLM.config.retry_backoff_factor, context.config.retry_backoff_factor
         end
       end
-
-      private
-
-      def with_env(hash)
-        originals = hash.each_with_object({}) { |(k, _), memo| memo[k] = ENV[k] }
-        hash.each { |k, v| ENV[k] = v }
-        yield
-      ensure
-        originals.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
-      end
     end
   end
 end

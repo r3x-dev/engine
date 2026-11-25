@@ -14,14 +14,11 @@ module R3x
       end
 
       test "dashboard timestamp respects R3X_TIMEZONE" do
-        original_timezone = ENV["R3X_TIMEZONE"]
-        ENV["R3X_TIMEZONE"] = "America/New_York"
-
-        rendered = dashboard_timestamp(Time.zone.parse("2026-04-15T12:00:01Z"))
+        rendered = with_env("R3X_TIMEZONE" => "America/New_York") do
+          dashboard_timestamp(Time.zone.parse("2026-04-15T12:00:01Z"))
+        end
 
         assert_includes rendered, "15.04.2026 08:00:01 EDT"
-      ensure
-        ENV["R3X_TIMEZONE"] = original_timezone
       end
 
       test "dashboard log time renders clock time instead of relative time" do

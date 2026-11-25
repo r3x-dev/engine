@@ -184,18 +184,11 @@ class GoogleOAuthCLITest < ActiveSupport::TestCase
       )
   end
 
-  def with_oauth_credentials
+  def with_oauth_credentials(&)
     original_stdin = $stdin
-    original_client_id = ENV["GOOGLE_CLIENT_ID_TESTPROJ"]
-    original_client_secret = ENV["GOOGLE_CLIENT_SECRET_TESTPROJ"]
     $stdin = StringIO.new("http://localhost/?code=authorization-code\n")
-    ENV["GOOGLE_CLIENT_ID_TESTPROJ"] = "client-id"
-    ENV["GOOGLE_CLIENT_SECRET_TESTPROJ"] = "client-secret"
-
-    yield
+    with_env("GOOGLE_CLIENT_ID_TESTPROJ" => "client-id", "GOOGLE_CLIENT_SECRET_TESTPROJ" => "client-secret", &)
   ensure
     $stdin = original_stdin
-    ENV["GOOGLE_CLIENT_ID_TESTPROJ"] = original_client_id
-    ENV["GOOGLE_CLIENT_SECRET_TESTPROJ"] = original_client_secret
   end
 end

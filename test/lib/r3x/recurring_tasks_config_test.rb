@@ -4,32 +4,31 @@ require "test_helper"
 
 module R3x
   class RecurringTasksConfigTest < ActiveSupport::TestCase
+    def run
+      with_env("R3X_WORKFLOW_PATHS" => Rails.root.join("test/fixtures/workflows").to_s) { super }
+    end
+
     setup do
-      @original_workflow_paths = ENV["R3X_WORKFLOW_PATHS"]
-      @original_timezone = ENV["R3X_TIMEZONE"]
-      ENV["R3X_WORKFLOW_PATHS"] = Rails.root.join("test/fixtures/workflows").to_s
       R3x::Workflow::PackLoader.load!(rebuild_registry: true)
     end
 
     teardown do
-      ENV["R3X_WORKFLOW_PATHS"] = @original_workflow_paths
-      ENV["R3X_TIMEZONE"] = @original_timezone
       SolidQueue::RecurringTask.dynamic.where("key LIKE 'workflow:test_workflow:%'").delete_all
       SolidQueue::RecurringTask.dynamic.where("key LIKE 'workflow:audit_probe:%'").delete_all
     end
 
     test "generates recurring tasks from workflow DSL" do
-      ENV.delete("R3X_TIMEZONE")
+      with_env("R3X_TIMEZONE" => nil) do
+        tasks = RecurringTasksConfig.to_h
 
-      tasks = RecurringTasksConfig.to_h
+        expected_key = "workflow:test_workflow:schedule:"
+        task = tasks.find { |k, _| k.start_with?(expected_key) }&.last
 
-      expected_key = "workflow:test_workflow:schedule:"
-      task = tasks.find { |k, _| k.start_with?(expected_key) }&.last
-
-      assert task, "Expected task with key starting with #{expected_key}"
-      assert_equal "Workflows::TestWorkflow", task["class"]
-      assert_equal "0 * * * *", task["schedule"]
-      assert_equal "default", task["queue"]
+        assert task, "Expected task with key starting with #{expected_key}"
+        assert_equal "Workflows::TestWorkflow", task["class"]
+        assert_equal "0 * * * *", task["schedule"]
+        assert_equal "default", task["queue"]
+      end
     end
 
     test "only includes workflows with schedule triggers" do
@@ -49,35 +48,36 @@ module R3x
     end
 
     test "schedule_all! persists dynamic tasks via SolidQueue" do
-      ENV.delete("R3X_TIMEZONE")
+      with_env("R3X_TIMEZONE" => nil) do
+        RecurringTasksConfig.schedule_all!
 
-      RecurringTasksConfig.schedule_all!
+        dynamic_tasks = SolidQueue::RecurringTask.dynamic.where("key LIKE 'workflow:test_workflow:%'")
 
-      dynamic_tasks = SolidQueue::RecurringTask.dynamic.where("key LIKE 'workflow:test_workflow:%'")
+        assert_predicate dynamic_tasks, :any?, "Expected dynamic tasks to be created"
 
-      assert_predicate dynamic_tasks, :any?, "Expected dynamic tasks to be created"
+        task = dynamic_tasks.find { |t| t.key.include?(":schedule:") }
 
-      task = dynamic_tasks.find { |t| t.key.include?(":schedule:") }
-
-      assert task, "Expected a schedule trigger task"
-      assert_equal "Workflows::TestWorkflow", task.class_name
-      assert_equal "0 * * * *", task.schedule
+        assert task, "Expected a schedule trigger task"
+        assert_equal "Workflows::TestWorkflow", task.class_name
+        assert_equal "0 * * * *", task.schedule
+      end
     end
 
     test "schedule_all! logs workflow and trigger context" do
-      ENV.delete("R3X_TIMEZONE")
-      workflow_class = R3x::Workflow::Registry.fetch("test_workflow")
-      schedule_trigger = workflow_class.schedulable_triggers.first
+      with_env("R3X_TIMEZONE" => nil) do
+        workflow_class = R3x::Workflow::Registry.fetch("test_workflow")
+        schedule_trigger = workflow_class.schedulable_triggers.first
 
-      output = capture_logged_output do
-        RecurringTasksConfig.schedule_all!
+        output = capture_logged_output do
+          RecurringTasksConfig.schedule_all!
+        end
+
+        assert_includes output, "R3x::RecurringTasksConfig"
+        assert_includes output, "r3x.workflow_key=test_workflow"
+        assert_includes output, "r3x.trigger_key=#{schedule_trigger.unique_key}"
+        assert_includes output, "Scheduled recurring task"
+        assert_includes output, "dynamic recurring tasks"
       end
-
-      assert_includes output, "R3x::RecurringTasksConfig"
-      assert_includes output, "r3x.workflow_key=test_workflow"
-      assert_includes output, "r3x.trigger_key=#{schedule_trigger.unique_key}"
-      assert_includes output, "Scheduled recurring task"
-      assert_includes output, "dynamic recurring tasks"
     end
 
     test "to_h appends timezone to schedule when trigger declares one" do
@@ -101,36 +101,36 @@ module R3x
     end
 
     test "to_h uses default timezone env for schedules without explicit timezone" do
-      ENV["R3X_TIMEZONE"] = "UTC"
+      with_env("R3X_TIMEZONE" => "UTC") do
+        tasks = RecurringTasksConfig.to_h
+        expected_key = "workflow:test_workflow:schedule:"
+        task = tasks.find { |k, _| k.start_with?(expected_key) }&.last
 
-      tasks = RecurringTasksConfig.to_h
-      expected_key = "workflow:test_workflow:schedule:"
-      task = tasks.find { |k, _| k.start_with?(expected_key) }&.last
-
-      assert task, "Expected task with key starting with #{expected_key}"
-      assert_equal "0 * * * * UTC", task["schedule"]
+        assert task, "Expected task with key starting with #{expected_key}"
+        assert_equal "0 * * * * UTC", task["schedule"]
+      end
     end
 
     test "to_h keeps embedded cron timezone without appending env timezone" do
-      ENV["R3X_TIMEZONE"] = "UTC"
+      with_env("R3X_TIMEZONE" => "UTC") do
+        workflow_class = Class.new(R3x::Workflow::Base) do
+          def self.name
+            "Workflows::EmbeddedTimezone"
+          end
 
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::EmbeddedTimezone"
+          trigger :schedule, cron: "0 13 * * * Europe/Paris"
         end
 
-        trigger :schedule, cron: "0 13 * * * Europe/Paris"
+        R3x::Workflow::Registry.register(workflow_class)
+
+        task = RecurringTasksConfig.to_h.values.find { |entry| entry["class"] == "Workflows::EmbeddedTimezone" }
+
+        assert task
+        assert_equal "0 13 * * * Europe/Paris", task["schedule"]
+      ensure
+        Workflow::Registry.reset!
+        Workflow::PackLoader.load!(rebuild_registry: true)
       end
-
-      R3x::Workflow::Registry.register(workflow_class)
-
-      task = RecurringTasksConfig.to_h.values.find { |entry| entry["class"] == "Workflows::EmbeddedTimezone" }
-
-      assert task
-      assert_equal "0 13 * * * Europe/Paris", task["schedule"]
-    ensure
-      Workflow::Registry.reset!
-      Workflow::PackLoader.load!(rebuild_registry: true)
     end
 
     test "schedule_all! removes stale dynamic tasks" do
@@ -156,14 +156,14 @@ module R3x
         args: ["schedule:probe"],
         schedule: "0 * * * *",
       )
-      ENV["R3X_WORKFLOW_PATHS"] = Rails.root.join("tmp/missing-workflow-catalog").to_s
+      with_env("R3X_WORKFLOW_PATHS" => Rails.root.join("tmp/missing-workflow-catalog").to_s) do
+        error = assert_raises(ArgumentError) do
+          Workflow::Boot.load_and_schedule!
+        end
 
-      error = assert_raises(ArgumentError) do
-        Workflow::Boot.load_and_schedule!
+        assert_includes error.message, "R3X_WORKFLOW_PATHS"
+        assert_predicate SolidQueue::RecurringTask.where(key: task_key), :exists?
       end
-
-      assert_includes error.message, "R3X_WORKFLOW_PATHS"
-      assert_predicate SolidQueue::RecurringTask.where(key: task_key), :exists?
     end
 
     test "schedule_all! is idempotent" do

@@ -15,7 +15,8 @@ class WorkflowBootTest < ActiveSupport::TestCase
     File.write(script_path, <<~RUBY)
       require_relative "../config/environment"
       abort "Web profile did not load Puma" unless defined?(Puma)
-      ENV.delete("R3X_WORKFLOW_PATHS")
+      require_relative "../test/support/test_env_helpers"
+      extend TestEnvHelpers
 
       module R3x
         module Workflow
@@ -33,7 +34,7 @@ class WorkflowBootTest < ActiveSupport::TestCase
         end
       end
 
-      Rails.application.load_server
+      with_env("R3X_WORKFLOW_PATHS" => nil) { Rails.application.load_server }
       File.write(#{idle_marker_path.to_s.inspect}, "1")
     RUBY
 

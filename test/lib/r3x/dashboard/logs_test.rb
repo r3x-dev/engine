@@ -26,14 +26,12 @@ module R3x
         attr_reader :entries, :error
       end
 
-      setup do
-        @original_url = ENV["R3X_VICTORIA_LOGS_URL"]
-        ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
-        Logs.stubs(provider_name: "victorialogs")
+      def run
+        with_env("R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") { super }
       end
 
-      teardown do
-        ENV["R3X_VICTORIA_LOGS_URL"] = @original_url
+      setup do
+        Logs.stubs(provider_name: "victorialogs")
       end
 
       test "returns unavailable state when provider is missing" do
@@ -47,9 +45,9 @@ module R3x
       end
 
       test "returns unavailable state when provider-specific config is missing" do
-        ENV.delete("R3X_VICTORIA_LOGS_URL")
-
-        result = Logs.run_logs(active_job_id: "aj-123")
+        result = with_env("R3X_VICTORIA_LOGS_URL" => nil) do
+          Logs.run_logs(active_job_id: "aj-123")
+        end
 
         assert_not result[:configured]
         assert_empty result[:entries]

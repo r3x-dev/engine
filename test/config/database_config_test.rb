@@ -59,18 +59,4 @@ class DatabaseConfigTest < ActiveSupport::TestCase
       aliases: true,
     )
   end
-
-  def with_env(values)
-    originals = values.each_with_object({}) { |(key, _), memo| memo[key] = ENV[key] }
-
-    values.each do |key, value|
-      value.nil? ? ENV.delete(key) : ENV[key] = value
-    end
-
-    yield
-  ensure
-    originals.each do |key, value|
-      value.nil? ? ENV.delete(key) : ENV[key] = value
-    end
-  end
 end

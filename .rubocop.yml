@@ -121,6 +121,11 @@ R3x/NoManualMethodPatchingInTests:
   Include:
     - 'test/**/*_test.rb'
 
+ThreadSafety/EnvMutation:
+  Enabled: true
+  Include:
+    - 'test/**/*_test.rb'
+
 R3x/AvoidHashTap:
   Enabled: true
 

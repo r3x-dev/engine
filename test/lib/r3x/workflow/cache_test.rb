@@ -193,19 +193,15 @@ module R3x
       workflow = workflow_class.new
       cache = ActiveSupport::Cache::MemoryStore.new
       original_cache = Rails.cache
-      original_skip_cache = ENV["R3X_SKIP_CACHE"]
 
       Rails.cache = cache
-      ENV["R3X_SKIP_CACHE"] = "true"
-
-      begin
+      with_env("R3X_SKIP_CACHE" => "true") do
         first = workflow.cached
         second = workflow.cached
 
         assert_equal({ "calls" => 1 }, first)
         assert_equal({ "calls" => 2 }, second)
       ensure
-        ENV["R3X_SKIP_CACHE"] = original_skip_cache
         Rails.cache = original_cache
       end
     end
@@ -218,21 +214,18 @@ module R3x
       end
 
       workflow = workflow_class.new
-      original_skip_cache = ENV["R3X_SKIP_CACHE"]
       calls = 0
 
       Rails.stubs(:env).returns(ActiveSupport::StringInquirer.new("production"))
-      ENV["R3X_SKIP_CACHE"] = "true"
+      with_env("R3X_SKIP_CACHE" => "true") do
+        result = workflow.with_cache do
+          calls += 1
+          { "calls" => calls }
+        end
 
-      result = workflow.with_cache do
-        calls += 1
-        { "calls" => calls }
+        assert_equal 1, calls
+        assert_equal({ "calls" => 1 }, result)
       end
-
-      assert_equal 1, calls
-      assert_equal({ "calls" => 1 }, result)
-    ensure
-      ENV["R3X_SKIP_CACHE"] = original_skip_cache
     end
 
     test "with_cache ttl reuses the cached result within the same period" do
@@ -374,12 +367,9 @@ module R3x
       workflow = ttl_counter_workflow
       cache = ActiveSupport::Cache::MemoryStore.new
       original_cache = Rails.cache
-      original_skip_cache = ENV["R3X_SKIP_CACHE"]
 
       Rails.cache = cache
-      ENV["R3X_SKIP_CACHE"] = "true"
-
-      begin
+      with_env("R3X_SKIP_CACHE" => "true") do
         travel_to Time.utc(2026, 8, 25, 10, 0) do
           first = workflow.cached
           second = workflow.cached
@@ -388,7 +378,6 @@ module R3x
           assert_equal({ "calls" => 2 }, second)
         end
       ensure
-        ENV["R3X_SKIP_CACHE"] = original_skip_cache
         Rails.cache = original_cache
       end
     end

@@ -5,34 +5,32 @@ require "test_helper"
 module R3x
   module Client
     class OcrTest < ActiveSupport::TestCase
-      setup do
-        @original_key = ENV["OCRSPACE_API_KEY"]
-        ENV["OCRSPACE_API_KEY"] = "test-api-key"
+      def run
+        with_env("OCRSPACE_API_KEY" => "test-api-key") { super }
       end
 
       teardown do
-        ENV["OCRSPACE_API_KEY"] = @original_key
         WebMock.reset!
       end
 
       test "raises when OCRSPACE_API_KEY is missing" do
-        ENV.delete("OCRSPACE_API_KEY")
+        with_env("OCRSPACE_API_KEY" => nil) do
+          error = assert_raises(ArgumentError) do
+            Ocr.new(api_key_env: "OCRSPACE_API_KEY")
+          end
 
-        error = assert_raises(ArgumentError) do
-          Ocr.new(api_key_env: "OCRSPACE_API_KEY")
+          assert_equal "Missing OCRSPACE_API_KEY", error.message
         end
-
-        assert_equal "Missing OCRSPACE_API_KEY", error.message
       end
 
       test "raises when OCRSPACE_API_KEY is blank" do
-        ENV["OCRSPACE_API_KEY"] = ""
+        with_env("OCRSPACE_API_KEY" => "") do
+          error = assert_raises(ArgumentError) do
+            Ocr.new(api_key_env: "OCRSPACE_API_KEY")
+          end
 
-        error = assert_raises(ArgumentError) do
-          Ocr.new(api_key_env: "OCRSPACE_API_KEY")
+          assert_equal "Missing OCRSPACE_API_KEY", error.message
         end
-
-        assert_equal "Missing OCRSPACE_API_KEY", error.message
       end
 
       test "raises when api_key_env does not start with OCRSPACE_API_KEY" do
@@ -44,14 +42,14 @@ module R3x
       end
 
       test "accepts custom api_key_env with OCRSPACE_API_KEY prefix" do
-        ENV["OCRSPACE_API_KEY_CUSTOM"] = "custom-key"
+        with_env("OCRSPACE_API_KEY_CUSTOM" => "custom-key") do
+          stub_success("hello")
 
-        stub_success("hello")
+          client = Ocr.new(api_key_env: "OCRSPACE_API_KEY_CUSTOM")
+          result = client.parse(StringIO.new("fake"), filetype: "image/jpeg")
 
-        client = Ocr.new(api_key_env: "OCRSPACE_API_KEY_CUSTOM")
-        result = client.parse(StringIO.new("fake"), filetype: "image/jpeg")
-
-        assert_equal "hello", result.text
+          assert_equal "hello", result.text
+        end
       end
 
       test "uses default api key env without constructor arguments" do

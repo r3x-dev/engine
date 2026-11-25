@@ -297,19 +297,6 @@ module R3x
         def deliver_message(headers: {})
           Gmail.new(project: "TEST_APP").deliver(to: "recipient@example.com", subject: "Hello", body: "Body", headers:)
         end
-
-        def with_env(hash)
-          old_values = {}
-          hash.each do |key, value|
-            old_values[key] = ENV[key]
-            ENV[key] = value
-          end
-          yield
-        ensure
-          old_values.each do |key, value|
-            ENV[key] = value
-          end
-        end
       end
     end
   end

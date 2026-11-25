@@ -102,21 +102,6 @@ module R3x
       test "resolve_scope returns raw value for unknown aliases" do
         assert_equal "https://example.test/scope", GoogleAuth.resolve_scope("https://example.test/scope")
       end
-
-      private
-
-      def with_env(hash)
-        old_values = {}
-        hash.each do |key, value|
-          old_values[key] = ENV[key]
-          ENV[key] = value
-        end
-        yield
-      ensure
-        old_values.each do |key, value|
-          ENV[key] = value
-        end
-      end
     end
   end
 end
