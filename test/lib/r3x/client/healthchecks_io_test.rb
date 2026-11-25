@@ -5,15 +5,64 @@ require "test_helper"
 module R3x
   module Client
     class HealthchecksIOTest < ActiveSupport::TestCase
+      def run
+        with_env("HEALTHCHECKS_IO_URL" => "https://hc-ping.com", "R3X_DRY_RUN" => "false", "R3X_HEALTHCHECKS_IO_DRY_RUN" => "false") { super }
+      end
+
       setup do
         @ping_endpoint = "https://hc-ping.com"
         @check_uuid = "test-uuid-123"
         @ping_url = "#{@ping_endpoint}/#{@check_uuid}".freeze
-        @client = HealthchecksIO.new(@check_uuid, ping_endpoint: @ping_endpoint)
+        @client = HealthchecksIO.new(@check_uuid)
       end
 
       teardown do
         WebMock.reset!
+      end
+
+      test "rejects a missing check UUID during dry-run construction" do
+        with_env("R3X_DRY_RUN" => "true", "HEALTHCHECKS_IO_URL" => nil) do
+          error = assert_raises(TypeError) { HealthchecksIO.new(nil) }
+
+          assert_equal "check_uuid must be a String", error.message
+        end
+      end
+
+      test "global dry run skips all pings and runs the lifecycle block without an endpoint" do
+        with_env("R3X_DRY_RUN" => "true", "R3X_HEALTHCHECKS_IO_DRY_RUN" => "false", "HEALTHCHECKS_IO_URL" => nil) do
+          client = R3x::Workflow::Context::Client.healthchecks_io(@check_uuid)
+          executed = false
+
+          assert_nil client.run { executed = true }
+          assert executed
+          assert_nil client.ping
+          assert_nil client.fail(body: "failure")
+          assert_nil client.log(lines: ["message"])
+          assert_nil client.exit_status(code: 1)
+          assert_not_requested :any, /.*/
+        end
+      end
+
+      test "a real ping requires its endpoint at the time of use" do
+        with_env("HEALTHCHECKS_IO_URL" => nil) do
+          client = HealthchecksIO.new(@check_uuid)
+
+          error = assert_raises(ArgumentError) { client.ping }
+
+          assert_equal "Missing HEALTHCHECKS_IO_URL", error.message
+          assert_not_requested :any, /.*/
+        end
+      end
+
+      test "Healthchecks dry run preserves the original lifecycle error" do
+        with_env("R3X_HEALTHCHECKS_IO_DRY_RUN" => "true", "HEALTHCHECKS_IO_URL" => nil) do
+          client = HealthchecksIO.new(@check_uuid)
+
+          error = assert_raises(RuntimeError) { client.run { raise "job failed" } }
+
+          assert_equal "job failed", error.message
+          assert_not_requested :any, /.*/
+        end
       end
 
       test "run sends start ping, yields block, and sends success ping" do
@@ -155,30 +204,18 @@ module R3x
         assert_requested request
       end
 
-      test "chomps trailing slash from ping_endpoint" do
-        client = HealthchecksIO.new("uuid", ping_endpoint: "https://hc-ping.com/")
-        request = stub_request(:head, "https://hc-ping.com/uuid")
-          .to_return(status: 200, body: "OK")
+      test "uses a prefixed ping endpoint env with a trailing slash" do
+        client = HealthchecksIO.new(@check_uuid, ping_endpoint_env: "HEALTHCHECKS_IO_URL_TEST")
+        request = stub_request(:head, "#{@ping_endpoint}/ping/#{@check_uuid}").to_return(status: 200)
 
-        client.ping
+        with_env("HEALTHCHECKS_IO_URL_TEST" => "#{@ping_endpoint}/ping/") { client.ping }
 
         assert_requested request
       end
 
-      test "reads ping_endpoint from env by default" do
-        original_ping_endpoint = ENV["HEALTHCHECKS_IO_URL"]
-        ENV["HEALTHCHECKS_IO_URL"] = @ping_endpoint
-
-        begin
-          client = HealthchecksIO.new(@check_uuid)
-          request = stub_request(:head, @ping_url)
-            .to_return(status: 200, body: "OK")
-
-          client.ping
-
-          assert_requested request
-        ensure
-          ENV["HEALTHCHECKS_IO_URL"] = original_ping_endpoint
+      test "rejects ping endpoint env outside healthchecks prefix" do
+        with_env("OTHER_PING_URL" => @ping_endpoint) do
+          assert_raises(ArgumentError) { HealthchecksIO.new(@check_uuid, ping_endpoint_env: "OTHER_PING_URL") }
         end
       end
     end

@@ -18,12 +18,12 @@ module R3x
           R3x::Client::Prometheus.new(url_env:)
         end
 
-        def healthchecks_io(check_uuid, ping_endpoint: nil, ping_endpoint_env: "HEALTHCHECKS_IO_URL")
-          R3x::Client::HealthchecksIO.new(check_uuid, ping_endpoint:, ping_endpoint_env:)
+        def healthchecks_io(check_uuid, ping_endpoint_env: R3x::Client::HealthchecksIO::DEFAULT_URL_ENV)
+          R3x::Client::HealthchecksIO.new(check_uuid, ping_endpoint_env:)
         end
 
         def apify(api_key_env: R3x::Client::Apify::DEFAULT_API_KEY_ENV)
-          R3x::Client::Apify.new(api_key: R3x::Env.secure_fetch(api_key_env, prefix: "#{R3x::Client::Apify::DEFAULT_API_KEY_ENV}_"))
+          R3x::Client::Apify.new(api_key_env:)
         end
 
         def llm(api_key_env:, **, &)

@@ -45,6 +45,7 @@ for the worker and `false` for the scheduler. Use `bin/jobs` for a custom Solid 
 | `R3X_DRY_RUN` | Optional | `R3x::Policy` | Boolean. `true` enables global dry run for clients that support it; per-feature and per-call settings cannot enable real writes. `false` sets a real-write default while allowing per-feature dry run. When unset, `development` and `test` default to dry-run. CLI `--dry-run` / `--no-dry-run` overrides this global value for one run. | `R3X_DRY_RUN=true` |
 | `R3X_<FEATURE>_DRY_RUN` | Optional | `R3x::Policy` | Boolean per-feature default for dry-run-aware clients. Applies when global dry run is not enabled; falls back to `R3X_DRY_RUN`, then the environment default. | `R3X_DISCORD_DRY_RUN=true` |
 | `R3X_MINIFLUX_DRY_RUN` | Optional | Miniflux client writes | Boolean setting for all Miniflux writes, subject to global dry run. Dry-run skips PUT and returns `false`; reads still call the API. | `R3X_MINIFLUX_DRY_RUN=true` |
+| `R3X_HEALTHCHECKS_IO_DRY_RUN` | Optional | Healthchecks.io client | Skips all Healthchecks.io requests and returns `nil`, subject to global dry run. `run` still executes its block and propagates exceptions. | `R3X_HEALTHCHECKS_IO_DRY_RUN=true` |
 
 ## Logging And Dashboard
 
@@ -93,7 +94,7 @@ for the worker and `false` for the scheduler. Use `bin/jobs` for a custom Solid 
 | `DISCORD_WEBHOOK_URL_*` | Optional variant | Discord explicit `webhook_url_env:` | Alternate Discord webhook env names for workflow-specific destinations. | `DISCORD_WEBHOOK_URL_NEWS=https://discord.com/api/webhooks/...` |
 | `OCRSPACE_API_KEY` | Required when OCR client is used | `R3x::Client::Ocr`, `ctx.client.ocr` | OCR.space API key. Custom names may start with this prefix. | `OCRSPACE_API_KEY=<token>` |
 | `OCRSPACE_API_KEY_*` | Optional variant | OCR explicit `api_key_env:` | Alternate OCR.space key env names. | `OCRSPACE_API_KEY_WORKFLOW=<token>` |
-| `APIFY_API_KEY` | Required when Apify context client uses default env | `ctx.client.apify` | Apify API token. Custom names may start with this prefix. | `APIFY_API_KEY=<token>` |
+| `APIFY_API_KEY` | Required when Apify uses the default env key | `R3x::Client::Apify`, `ctx.client.apify` | Apify API token. | `APIFY_API_KEY=<token>` |
 | `APIFY_API_KEY_*` | Optional variant | Apify explicit `api_key_env:` | Alternate Apify token env names. | `APIFY_API_KEY_SCRAPERS=<token>` |
 | `OPENCODE_GO_API_KEY` | Required when selected as `api_key_env` for `ctx.client.llm` | `ctx.client.llm` | OpenCode Go token. Routed through RubyLLM's OpenAI-compatible adapter with the OpenCode endpoint. | `OPENCODE_GO_API_KEY=<token>` |
 | `OPENCODE_GO_API_KEY_*` | Optional variant | `ctx.client.llm(api_key_env: ...)` | Alternate OpenCode Go token env names. | `OPENCODE_GO_API_KEY_PROJECTA=<token>` |
@@ -103,7 +104,8 @@ for the worker and `false` for the scheduler. Use `bin/jobs` for a custom Solid 
 | `GOOGLE_CLIENT_ID_*` | Required when Google OAuth clients are used | `R3x::Client::GoogleAuth` | OAuth client ID for the selected project suffix. | `GOOGLE_CLIENT_ID_MAIN=<client-id>` |
 | `GOOGLE_CLIENT_SECRET_*` | Required when Google OAuth clients are used | `R3x::Client::GoogleAuth` | OAuth client secret for the selected project suffix. | `GOOGLE_CLIENT_SECRET_MAIN=<client-secret>` |
 | `GOOGLE_REFRESH_TOKEN_*` | Required when Google OAuth clients are used | `R3x::Client::GoogleAuth`, `bin/google-oauth` | OAuth refresh token for the selected project suffix. | `GOOGLE_REFRESH_TOKEN_MAIN=<refresh-token>` |
-| `HEALTHCHECKS_IO_URL` | Required when Healthchecks.io client uses env endpoint | `R3x::Client::HealthchecksIO`, `ctx.client.healthchecks_io` | Healthchecks ping endpoint base. Pass `ping_endpoint:` to avoid env lookup. | `HEALTHCHECKS_IO_URL=https://hc.example/ping/` |
+| `HEALTHCHECKS_IO_URL` | Required for real Healthchecks.io requests using the default env key | `R3x::Client::HealthchecksIO`, `ctx.client.healthchecks_io` | Healthchecks ping endpoint base. | `HEALTHCHECKS_IO_URL=https://hc.example/ping/` |
+| `HEALTHCHECKS_IO_URL_*` | Optional variant | Healthchecks.io explicit `ping_endpoint_env:` | Alternate ping endpoint base. | `HEALTHCHECKS_IO_URL_STAGING=https://hc-staging.example/ping/` |
 
 Document workflow-owned environment variables in the affected workflow's directory. This table
 covers engine and integration-client configuration, independent of the installed workflow catalog.

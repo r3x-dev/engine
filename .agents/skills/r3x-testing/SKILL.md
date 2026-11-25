@@ -15,6 +15,11 @@ Read before writing or updating engine tests, fixtures, stubs/mocks, RuboCop cop
 - Use Minitest, fixtures, semantic assertions, and the repo's RuboCop/Minitest conventions.
 - Prefer `assert_predicate`, `assert_empty`, `assert_includes`, `assert_nil`, etc. over generic boolean/equality assertions.
 - Keep `assert_raises` blocks around only the exact expression expected to raise.
+- Use the shared [`with_env` test helper](../../../test/support/test_env_helpers.rb)
+  for temporary environment overrides. Wrap the code that reads the variable.
+  For a client that reads env in `initialize`, wrap the constructor call. The
+  helper restores prior values and unsets newly introduced keys after the block,
+  including when it raises.
 
 ### Stubbing and Mocking
 
