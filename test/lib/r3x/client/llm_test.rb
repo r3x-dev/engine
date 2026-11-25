@@ -6,50 +6,7 @@ require "base64"
 module R3x
   module Client
     class LlmTest < ActiveSupport::TestCase
-      class FakeLlmContext
-        attr_reader :chat_calls
-
-        def initialize(conversation)
-          @chat_calls = []
-          @conversation = conversation
-        end
-
-        def chat(**options)
-          chat_calls << options
-          @conversation
-        end
-      end
-
-      class FakeChat
-        Response = Struct.new(:content) do
-          def parsed
-            MultiJSON.parse(content) if content.is_a?(String) && content.start_with?("{", "[")
-          rescue StandardError
-            nil
-          end
-        end
-
-        attr_reader :ask_calls, :schema_calls
-
-        def initialize(*contents)
-          @contents = contents
-          @ask_calls = []
-          @schema_calls = []
-        end
-
-        def with_schema(schema)
-          schema_calls << schema
-          self
-        end
-
-        def ask(prompt, with: nil)
-          ask_calls << { prompt:, with: }
-          content = @contents.shift
-          raise content if content.is_a?(Exception)
-
-          Response.new(content)
-        end
-      end
+      IMAGE_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5d8AAAAASUVORK5CYII="
 
       def run
         with_env(
@@ -110,27 +67,48 @@ module R3x
         assert_requested request
       end
 
-      test "image analysis sends explicit effort alongside its attachment" do
-        request = stub_gemini_generation do |payload|
+      test "image analysis sends explicit effort and a schema alongside its attachment" do
+        request = stub_gemini_generation(model: "gemini-flash-lite-latest") do |payload|
+          parts = payload.fetch("contents").flat_map { |content| content.fetch("parts") }
           payload.dig("generationConfig", "thinkingConfig", "thinkingLevel") == "minimal" &&
-            payload.fetch("contents").any? { |content| content.fetch("parts").any? { |part| part.dig("inline_data", "mime_type") == "image/png" } }
+            payload.dig("generationConfig", "responseJsonSchema", "properties", "status", "type") == "string" &&
+            parts.any? { |part| part["text"] == "Check image" } &&
+            parts.any? { |part| part.dig("inline_data", "data") == IMAGE_PNG_BASE64 }
+        end
+        schema = R3x::Workflow::LlmSchema.define { string :status }
+        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST", max_retries: 0)
+        image_bytes = Base64.strict_decode64(IMAGE_PNG_BASE64)
+
+        result = llm.analyze_image(image_bytes, model: "gemini-flash-lite-latest", prompt: "Check image", schema:, thinking_effort: :minimal)
+
+        assert_equal({ "status" => "OK" }, result.parsed)
+        assert_requested request
+      end
+
+      test "image analysis returns plain output without a schema" do
+        request = stub_gemini_generation(text: "Image description") do |payload|
+          parts = payload.fetch("contents").flat_map { |content| content.fetch("parts") }
+          payload.dig("generationConfig", "responseJsonSchema").nil? &&
+            parts.any? { |part| part["text"] == "Describe the image" } &&
+            parts.any? { |part| part.key?("inline_data") }
         end
         llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST", max_retries: 0)
-        image_bytes = Base64.strict_decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5d8AAAAASUVORK5CYII=")
+        image_bytes = Base64.strict_decode64(IMAGE_PNG_BASE64)
 
-        result = llm.analyze_image(image_bytes, model: "gemini-flash-lite-latest", prompt: "Check image", thinking_effort: :minimal)
+        result = llm.analyze_image(image_bytes, model: "gemini-flash-latest", prompt: "Describe the image")
 
-        assert_equal '{"status":"OK"}', result.content
+        assert_equal "Image description", result.content
         assert_requested request
       end
 
       test "thinking effort is scoped to one call and omission preserves provider defaults" do
-        request = stub_gemini_generation
+        request = stub_gemini_generation(text: "Plain response")
         llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST", max_retries: 0)
 
         llm.message(model: "gemini-flash-latest", prompt: "First", thinking_effort: :medium)
-        llm.message(model: "gemini-flash-latest", prompt: "Second")
+        result = llm.message(model: "gemini-flash-latest", prompt: "Second")
 
+        assert_equal "Plain response", result.content
         assert_requested request, times: 2
         assert_requested(:post, %r{generativelanguage.googleapis.com/.*:generateContent}) do |http_request|
           payload = MultiJSON.parse(http_request.body)
@@ -175,57 +153,30 @@ module R3x
       end
 
       test "translates transient provider errors" do
-        R3x::GemLoader.require("ruby_llm")
-        provider_error = RubyLLM::ServiceUnavailableError.new("high demand")
-        context = FakeLlmContext.new(FakeChat.new(provider_error))
-        RubyLLM.stubs(:context).returns(context)
-
-        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST")
+        request = gemini_request
+          .to_return_json(status: 503, body: { error: { code: 503, message: "high demand", status: "UNAVAILABLE" } })
+        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST", max_retries: 0)
 
         error = assert_raises(Llm::TransientError) do
-          llm.message(model: "gemini-1.5-flash", prompt: "hello")
+          llm.message(model: "gemini-flash-latest", prompt: "hello")
         end
 
-        assert_equal "high demand", error.message
-        assert_same provider_error, error.cause
+        assert_includes error.message, "high demand"
+        assert_instance_of RubyLLM::ServiceUnavailableError, error.cause
+        assert_requested request, times: 1
       end
 
       test "does not translate permanent provider errors" do
-        R3x::GemLoader.require("ruby_llm")
-        provider_error = RubyLLM::BadRequestError.new("bad request")
-        context = FakeLlmContext.new(FakeChat.new(provider_error))
-        RubyLLM.stubs(:context).returns(context)
-
-        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST")
+        request = gemini_request
+          .to_return_json(status: 400, body: { error: { code: 400, message: "bad request", status: "INVALID_ARGUMENT" } })
+        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST", max_retries: 0)
 
         error = assert_raises(RubyLLM::BadRequestError) do
-          llm.message(model: "gemini-1.5-flash", prompt: "hello")
+          llm.message(model: "gemini-flash-latest", prompt: "hello")
         end
 
-        assert_same provider_error, error
-      end
-
-      test "infers provider and assume_model_exists when provider is registered but has no statically registered models" do
-        chat = FakeChat.new("response", '{"category":"other"}')
-        context = FakeLlmContext.new(chat)
-        R3x::GemLoader.require("ruby_llm")
-        RubyLLM.stubs(:context).returns(context)
-
-        llm = Llm.new(api_key_env: "OPENCODE_GO_API_KEY_R3X_TEST")
-
-        assert_equal "response", llm.message(model: "deepseek-chat", prompt: "hello").content
-
-        result = llm.classify(text: "some text", model: "deepseek-chat", categories: { "billing" => "billing issues" })
-
-        assert_equal({ "category" => "other" }, result)
-        assert_equal(
-          [
-            { model: "deepseek-chat", provider: :opencode_go, assume_model_exists: true },
-            { model: "deepseek-chat", provider: :opencode_go, assume_model_exists: true },
-          ],
-          context.chat_calls,
-        )
-        assert_equal 1, chat.schema_calls.size
+        assert_includes error.message, "bad request"
+        assert_requested request, times: 1
       end
 
       test "opencode go provider keeps underscore slug for dynamic model context switching" do
@@ -238,9 +189,16 @@ module R3x
         assert_equal "opencode_go", chat.with_context(context).model.provider
       end
 
-      test "opencode go sends chat completions requests through RubyLLM" do
+      test "classify sends text and categories to the selected OpenCode Go model" do
         request = stub_request(:post, "https://opencode.ai/zen/go/v1/chat/completions")
-          .with(headers: { "Authorization" => "Bearer opencode-key" })
+          .with(headers: { "Authorization" => "Bearer opencode-key" }) do |http_request|
+            payload = MultiJSON.parse(http_request.body)
+            prompt = payload.fetch("messages").last.fetch("content")
+
+            payload["model"] == "deepseek-chat" &&
+              prompt.include?("Payment was declined") && prompt.include?("billing: Problems with payments") &&
+              payload.dig("response_format", "json_schema", "schema", "properties", "category", "enum") == %w[billing other]
+          end
           .to_return(
             status: 200,
             headers: { "Content-Type" => "application/json" },
@@ -249,14 +207,16 @@ module R3x
               object: "chat.completion",
               created: 1,
               model: "deepseek-chat",
-              choices: [{ index: 0, message: { role: "assistant", content: "hello back" }, finish_reason: "stop" }],
+              choices: [{ index: 0, message: { role: "assistant", content: '{"category":"billing"}' }, finish_reason: "stop" }],
               usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 },
             ),
           )
 
         llm = Llm.new(api_key_env: "OPENCODE_GO_API_KEY_R3X_TEST", max_retries: 0)
 
-        assert_equal "hello back", llm.message(model: "deepseek-chat", prompt: "hello").content
+        result = llm.classify(text: "Payment was declined", model: "deepseek-chat", categories: { billing: "Problems with payments" })
+
+        assert_equal({ "category" => "billing" }, result)
         assert_requested request
       end
 
@@ -274,50 +234,6 @@ module R3x
 
         assert_same RubyLLM::Providers::OpenCodeGo, RubyLLM::Provider.providers.fetch(:opencode_go)
         assert_same RubyLLM::Providers::Cloudflare, RubyLLM::Provider.providers.fetch(:cloudflare)
-      end
-
-      test "leaves provider unset for registry-backed models" do
-        chat = FakeChat.new("response")
-        context = FakeLlmContext.new(chat)
-        R3x::GemLoader.require("ruby_llm")
-        RubyLLM.stubs(:context).returns(context)
-
-        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST")
-
-        assert_equal "response", llm.message(model: "gemini-1.5-flash", prompt: "hello").content
-        assert_equal [{ model: "gemini-1.5-flash" }], context.chat_calls
-        assert_equal [{ prompt: "hello", with: nil }], chat.ask_calls
-      end
-
-      test "analyze_image asks with binary image attachment and returns response" do
-        chat = FakeChat.new("image response")
-        context = FakeLlmContext.new(chat)
-        R3x::GemLoader.require("ruby_llm")
-        RubyLLM.stubs(:context).returns(context)
-
-        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST")
-
-        assert_equal "image response", llm.analyze_image("bytes", prompt: "describe", model: "gemini-1.5-flash").content
-
-        image = chat.ask_calls.sole.fetch(:with).sole
-
-        assert_equal [{ model: "gemini-1.5-flash" }], context.chat_calls
-        assert_equal [], chat.schema_calls
-        assert_equal "describe", chat.ask_calls.sole.fetch(:prompt)
-        assert_instance_of StringIO, image
-        assert_equal Encoding::BINARY, image.external_encoding
-      end
-
-      test "analyze_image returns parsed response when schema is provided" do
-        chat = FakeChat.new('{"status":"OK"}')
-        context = FakeLlmContext.new(chat)
-        R3x::GemLoader.require("ruby_llm")
-        RubyLLM.stubs(:context).returns(context)
-
-        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST")
-
-        assert_equal({ "status" => "OK" }, llm.analyze_image("bytes", prompt: "check", model: "gemini-1.5-flash", schema: :schema).parsed)
-        assert_equal [:schema], chat.schema_calls
       end
 
       test "does not pin chat options to the first provider initialized in a process" do
@@ -379,14 +295,19 @@ module R3x
 
       private
 
-      def stub_gemini_generation(&check_payload)
-        request = stub_request(:post, %r{https://generativelanguage.googleapis.com/.*:generateContent})
+      def gemini_request(model: "gemini-flash-latest")
+        stub_request(:post, "https://generativelanguage.googleapis.com/v1beta/models/#{model}:generateContent")
+          .with(headers: { "X-Goog-Api-Key" => "gemini-key" })
+      end
+
+      def stub_gemini_generation(model: "gemini-flash-latest", text: '{"status":"OK"}', &check_payload)
+        request = gemini_request(model:)
         request = request.with { |http_request| check_payload.call(MultiJSON.parse(http_request.body)) } if check_payload
         request.to_return(
           status: 200,
           headers: { "Content-Type" => "application/json" },
           body: MultiJSON.generate(
-            candidates: [{ content: { role: "model", parts: [{ text: '{"status":"OK"}' }] }, finishReason: "STOP" }],
+            candidates: [{ content: { role: "model", parts: [{ text: }] }, finishReason: "STOP" }],
             usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
           ),
         )
