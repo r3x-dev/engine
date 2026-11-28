@@ -855,6 +855,7 @@
       <%= yield %>
     </div>
 
+    <%= render "r3x/dashboard/shared/polling" %>
     <script>
       (() => {
         const storageKey = "r3x.dashboard.runLogs.autoRefresh"
@@ -869,8 +870,6 @@
         const legacyOptionByValue = {
           on: "5s"
         }
-        let timeoutId
-        let refreshing = false
 
         const panel = () => document.getElementById("run-logs")
 
@@ -880,17 +879,16 @@
           return defaultOption
         }
 
-        const currentOption = () => {
-          try {
-            return normalizeOption(localStorage.getItem(storageKey))
-          } catch (_) {
-            return defaultOption
-          }
+        let option = defaultOption
+        try {
+          option = normalizeOption(localStorage.getItem(storageKey))
+        } catch (_) {
         }
 
         const setOption = (value) => {
+          option = normalizeOption(value)
           try {
-            localStorage.setItem(storageKey, normalizeOption(value))
+            localStorage.setItem(storageKey, option)
           } catch (_) {
           }
         }
@@ -899,7 +897,7 @@
           return element?.dataset.r3xLogRefresh === "true"
         }
 
-        const refreshInterval = () => intervalByOption[currentOption()]
+        const refreshInterval = () => refreshable(panel()) ? intervalByOption[option] : null
 
         const setStatus = (message) => {
           const status = panel()?.querySelector("[data-r3x-log-refresh-status]")
@@ -926,7 +924,6 @@
           const select = currentPanel?.querySelector("[data-r3x-log-refresh-select]")
           if (!select) return
 
-          const option = currentOption()
           select.value = option
           select.disabled = !refreshable(currentPanel)
 
@@ -949,92 +946,50 @@
           setStatus("Live")
         }
 
-        const stop = () => {
-          clearTimeout(timeoutId)
-          timeoutId = undefined
-        }
-
-        const schedule = () => {
-          stop()
-
-          if (!refreshable(panel())) return
-
-          const interval = refreshInterval()
-          if (!interval) return
-
-          timeoutId = setTimeout(refresh, interval)
-        }
-
-        const refresh = async () => {
-          const currentPanel = panel()
-          if (refreshing || !refreshable(currentPanel) || !refreshInterval()) return
-
-          if (document.hidden) {
-            setLiveState("idle")
-            schedule()
-            return
-          }
-
-          const oldStatus = currentPanel.dataset.r3xRunStatus
-          const controller = new AbortController()
-          const requestTimeout = setTimeout(() => controller.abort(), 30000)
-
-          refreshing = true
-          setLiveState("refreshing")
-          setStatus("Refreshing")
-
-          try {
-            const response = await fetch(currentPanel.dataset.r3xLogRefreshUrl, {
-              signal: controller.signal,
-              headers: {
-                "Accept": "text/html",
-                "X-Requested-With": "XMLHttpRequest"
-              }
-            })
-
-            if (!response.ok) throw new Error(`Refresh failed: ${response.status}`)
-
-            currentPanel.outerHTML = await response.text()
+        const refresh = r3xDashboardPoll({
+          interval: refreshInterval,
+          request: (signal) => fetch(panel().dataset.r3xLogRefreshUrl, {
+            signal,
+            headers: {
+              "Accept": "text/html",
+              "X-Requested-With": "XMLHttpRequest"
+            }
+          }),
+          read: (response) => response.text(),
+          onStart: () => {
+            setLiveState("refreshing")
+            setStatus("Refreshing")
+          },
+          onResult: (html) => {
+            const currentPanel = panel()
+            const oldStatus = currentPanel.dataset.r3xRunStatus
+            currentPanel.outerHTML = html
             syncControls()
 
-            const newPanel = panel()
-            const newStatus = newPanel?.dataset.r3xRunStatus
-
-            if (oldStatus !== newStatus) {
+            if (oldStatus !== panel()?.dataset.r3xRunStatus) {
               window.location.reload()
-              return
+              return false
             }
-
-            if (refreshable(newPanel)) {
-              schedule()
-            }
-          } catch (_) {
+          },
+          onError: () => {
             if (refreshInterval()) {
               setLiveState("paused")
               setStatus("Retrying")
             }
-            schedule()
-          } finally {
-            clearTimeout(requestTimeout)
-            refreshing = false
-          }
-        }
+          },
+          onResume: syncControls
+        })
 
         document.addEventListener("change", (event) => {
           const select = event.target.closest("[data-r3x-log-refresh-select]")
           if (!select) return
 
-          stop()
           setOption(select.value)
           syncControls()
-
-          if (refreshInterval()) {
-            refresh()
-          }
+          return refresh()
         })
 
         syncControls()
-        schedule()
       })()
     </script>
     <%= render "r3x/dashboard/shared/run_tracking" %>

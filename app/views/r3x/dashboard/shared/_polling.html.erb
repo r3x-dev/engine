@@ -1,0 +1,81 @@
+<script>
+  const r3xDashboardPoll = ({ interval, request, read, onResult, onError, onStart = () => {}, onResume = () => {} }) => {
+    let active = true
+    let timer
+    let attempt
+
+    function cancelTimer() {
+      clearTimeout(timer)
+      timer = undefined
+    }
+
+    function schedule() {
+      cancelTimer()
+      const delay = interval()
+      if (!active || attempt || !delay) return
+
+      const scheduled = setTimeout(() => {
+        if (timer !== scheduled) return
+        timer = undefined
+        return refresh()
+      }, delay)
+      timer = scheduled
+    }
+
+    async function refresh() {
+      cancelTimer()
+      if (!active || attempt || !interval()) return
+
+      if (document.hidden) {
+        schedule()
+        return
+      }
+
+      const controller = new AbortController()
+      const current = { controller, timeout: setTimeout(() => controller.abort(), 30000) }
+      attempt = current
+      let again = true
+
+      try {
+        onStart()
+        const response = await request(controller.signal)
+        if (attempt !== current) return
+        if (!response.ok) throw new Error(`Refresh failed: ${response.status}`)
+        const result = await read(response)
+        if (attempt !== current) return
+        if (controller.signal.aborted) throw new Error("Refresh timed out")
+
+        again = onResult(result) !== false
+      } catch (_) {
+        if (attempt === current) onError()
+      } finally {
+        clearTimeout(current.timeout)
+        if (attempt === current) {
+          attempt = undefined
+          if (again) schedule()
+        }
+      }
+    }
+
+    window.addEventListener("pagehide", () => {
+      active = false
+      cancelTimer()
+      const current = attempt
+      attempt = undefined
+      if (current) {
+        clearTimeout(current.timeout)
+        current.controller.abort()
+      }
+    })
+
+    window.addEventListener("pageshow", () => {
+      if (active) return
+      active = true
+      onResume()
+      schedule()
+    })
+
+    schedule()
+    return refresh
+  }
+</script>
