@@ -195,7 +195,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Run droast (Dockerfile linter)
-        uses: immanuwell/dockerfile-roast@1.7.0
+        uses: immanuwell/dockerfile-roast@1.8.0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
