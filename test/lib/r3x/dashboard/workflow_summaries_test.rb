@@ -11,7 +11,7 @@ module R3x
         clear_tables
       end
 
-      test "builds summary with recurring task and healthy status" do
+      test "builds summary with recurring task and finished outcome" do
         SolidQueue::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:abc123",
           schedule: "0 * * * *",
@@ -30,7 +30,7 @@ module R3x
 
         summary = Workflow::Summaries.new.find!("test_workflow")
 
-        assert_equal "Healthy", summary[:health][:label]
+        assert_equal "Finished", summary[:health][:label]
         assert_predicate summary[:next_trigger_at], :present?
         assert summary[:run_now_available]
         assert_equal 1, summary[:trigger_entries].size
@@ -149,7 +149,7 @@ module R3x
 
         assert_equal "failed", summary.dig(:last_run, :status)
         assert_equal long_running_job.id, summary.dig(:last_run, :job_id)
-        assert_equal "Last run failed", summary.dig(:health, :label)
+        assert_equal "Failed", summary.dig(:health, :label)
       end
 
       test "last run summary orders sleeping runs by their latest queue activity" do
@@ -243,10 +243,175 @@ module R3x
         summaries = Workflow::Summaries.new.all
 
         assert_equal %w[second_workflow first_workflow], summaries.map { |summary| summary[:workflow_key] }
-        assert_equal "Last run failed", summaries.first.dig(:health, :label)
+        assert_equal "Failed", summaries.first.dig(:health, :label)
+      end
+
+      %w[queued running blocked sleeping scheduled].each do |status|
+        test "#{status} activity does not hide the last recorded failure" do
+          failure = create_outcome_job(status: "failed", recorded_at: 5.minutes.ago)
+          activity = create_active_job(status:)
+
+          summary = Workflow::Summaries.new.find!("test_workflow")
+
+          assert_equal status, summary.dig(:last_run, :status)
+          assert_equal activity.id, summary.dig(:last_run, :job_id)
+          assert_equal "failed", summary.dig(:health, :status)
+          assert_equal failure.id, summary.dig(:last_outcome, :job_id)
+          assert_equal "failure", summary.dig(:last_outcome, :error)
+        end
+      end
+
+      test "completed continuation fragments do not replace an older outcome" do
+        failure = create_outcome_job(status: "failed", recorded_at: 10.minutes.ago)
+        create_outcome_job(status: "finished", recorded_at: 3.minutes.ago, active_job_id: "pending-continuation")
+        continuation = create_active_job(status: "sleeping", active_job_id: "pending-continuation")
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_equal "sleeping", summary.dig(:last_run, :status)
+        assert_equal continuation.id, summary.dig(:last_run, :job_id)
+        assert_equal failure.id, summary.dig(:last_outcome, :job_id)
+        assert_equal "failed", summary.dig(:health, :status)
+      end
+
+      test "a finished recovery replaces the failure while newer activity remains separate" do
+        create_outcome_job(status: "failed", recorded_at: 10.minutes.ago)
+        recovery = create_outcome_job(status: "finished", recorded_at: 3.minutes.ago)
+        activity = create_active_job(status: "queued")
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_equal recovery.id, summary.dig(:last_outcome, :job_id)
+        assert_equal "finished", summary.dig(:last_outcome, :status)
+        assert_equal "healthy", summary.dig(:health, :status)
+        assert_equal activity.id, summary.dig(:last_run, :job_id)
+      end
+
+      test "active runs without retained terminal evidence have no recorded outcome" do
+        create_active_job(status: "running")
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_nil summary[:last_outcome]
+        assert_equal "idle", summary.dig(:health, :status)
+        assert_equal "No recorded outcome", summary.dig(:health, :label)
+      end
+
+      test "outcome keeps the failure owning the logical state instead of a newer finished fragment" do
+        failure = create_outcome_job(status: "failed", recorded_at: 5.minutes.ago, active_job_id: "mixed-outcome")
+        create_outcome_job(status: "finished", recorded_at: 2.minutes.ago, active_job_id: "mixed-outcome")
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_equal failure.id, summary.dig(:last_outcome, :job_id)
+        assert_equal "failure", summary.dig(:last_outcome, :error)
+        assert_equal failure.failed_execution.created_at.to_i, summary.dig(:last_outcome, :recorded_at).to_i
+      end
+
+      test "retry removing failure evidence during hydration does not produce a successful outcome" do
+        failure = create_outcome_job(status: "failed", recorded_at: 5.minutes.ago)
+        candidates = ::Dashboard::Run.latest_outcome_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME])
+        failure.failed_execution.destroy!
+        ::Dashboard::Run.stubs(:latest_outcome_candidates).returns(candidates)
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_nil summary[:last_outcome]
+        assert_equal "idle", summary.dig(:health, :status)
+      end
+
+      test "a continuation added during hydration invalidates the finished outcome candidate" do
+        create_outcome_job(status: "finished", recorded_at: 5.minutes.ago, active_job_id: "racing-continuation")
+        candidates = ::Dashboard::Run.latest_outcome_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME])
+        create_active_job(status: "sleeping", active_job_id: "racing-continuation")
+        ::Dashboard::Run.stubs(:latest_outcome_candidates).returns(candidates)
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_nil summary[:last_outcome]
+        assert_equal "sleeping", summary.dig(:last_run, :status)
+      end
+
+      test "failed fragments inside an active logical run are not terminal outcomes" do
+        create_outcome_job(status: "failed", recorded_at: 5.minutes.ago, active_job_id: "running-recovery")
+        create_active_job(status: "running", active_job_id: "running-recovery")
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_nil summary[:last_outcome]
+        assert_equal "running", summary.dig(:last_run, :status)
+        assert_equal "idle", summary.dig(:health, :status)
+      end
+
+      test "deleted outcome candidates are not reconstructed from stale objects" do
+        failure = create_outcome_job(status: "failed", recorded_at: 5.minutes.ago, active_job_id: nil)
+        candidates = ::Dashboard::Run.latest_outcome_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME])
+        failure.destroy!
+        create_active_job(status: "queued")
+        ::Dashboard::Run.stubs(:latest_outcome_candidates).returns(candidates)
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_nil summary[:last_outcome]
+        assert_equal "No recorded outcome", summary.dig(:health, :label)
+      end
+
+      test "summary query count stays constant as workflows with outcomes are added" do
+        create_dashboard_workflow(
+          workflow_key: "first_workflow", trigger_key: "schedule:first", run_status: "failed", recorded_at: 3.minutes.ago,
+        )
+        initial_queries = summary_query_count
+        5.times do |index|
+          create_dashboard_workflow(
+            workflow_key: "additional_#{index}", trigger_key: "schedule:#{index}", run_status: "failed", recorded_at: 1.minute.ago,
+          )
+        end
+
+        assert_equal initial_queries, summary_query_count
       end
 
       private
+
+      def summary_query_count
+        queries = []
+        subscriber = ->(event) { queries << event.payload[:sql] unless event.payload[:name] == "SCHEMA" }
+        ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { Workflow::Summaries.new.all }
+        queries.count { |sql| sql.match?(/\A\s*(SELECT|WITH)\b/i) }
+      end
+
+      def create_outcome_job(status:, recorded_at:, active_job_id: SecureRandom.uuid)
+        job = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:,
+          created_at: recorded_at - 1.minute, finished_at: status == "finished" ? recorded_at : nil
+        )
+        SolidQueue::FailedExecution.create!(job_id: job.id, error: "failure", created_at: recorded_at) if status == "failed"
+        job
+      end
+
+      def create_active_job(status:, active_job_id: SecureRandom.uuid)
+        job = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:, created_at: 1.minute.ago,
+        )
+        case status
+        when "running"
+          process = SolidQueue::Process.create!(
+            kind: "Worker", last_heartbeat_at: Time.current, pid: Process.pid, hostname: "test",
+            metadata: "{}", name: "outcome-worker-#{job.id}"
+          )
+          SolidQueue::ClaimedExecution.create!(job_id: job.id, process_id: process.id)
+        when "blocked"
+          job.update!(concurrency_key: "outcome-#{job.id}")
+          SolidQueue::ReadyExecution.where(job_id: job.id).delete_all
+          SolidQueue::BlockedExecution.create!(job:)
+        when "sleeping"
+          job.update!(arguments: job.arguments.merge("resumptions" => 1))
+        when "scheduled"
+          job.update!(scheduled_at: 1.hour.from_now)
+          SolidQueue::ReadyExecution.where(job_id: job.id).delete_all
+          SolidQueue::ScheduledExecution.create!(job:)
+        end
+        job
+      end
 
       def clear_tables
         TestDbCleanup.clear_runtime_tables!

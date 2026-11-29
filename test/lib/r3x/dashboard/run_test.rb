@@ -36,6 +36,64 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     assert_empty sql_events
   end
 
+  test "latest outcomes skip the database when no workflow classes are visible" do
+    sql_events = []
+    subscriber = ->(event) { sql_events << event.payload[:sql] unless event.payload[:name] == "SCHEMA" }
+
+    outcomes = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      Dashboard::Run.latest_outcome_candidates(class_names: [nil, " "])
+    end
+
+    assert_empty outcomes
+    assert_empty sql_events
+  end
+
+  test "latest outcomes follow terminal time across classes and queues and exclude unrelated jobs" do
+    other_class_name = DashboardTestWorkflows.ensure_class("OtherWorkflow")
+    late_failure = DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "slow", created_at: 1.day.ago,
+    )
+    SolidQueue::FailedExecution.create!(job_id: late_failure.id, error: "late failure", created_at: 1.minute.ago)
+    DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "fast", created_at: 5.minutes.ago, finished_at: 2.minutes.ago,
+    )
+    other_outcome = DashboardJobRows.create_job!(
+      job_class_name: other_class_name, arguments: [], created_at: 3.minutes.ago, finished_at: 1.minute.ago,
+    )
+    DashboardJobRows.create_job!(
+      job_class_name: "R3x::Workflow::EnqueueJob", arguments: [], finished_at: Time.current,
+    )
+
+    candidates = Dashboard::Run.latest_outcome_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME, other_class_name])
+
+    assert_equal [late_failure.id, other_outcome.id].sort, candidates.map(&:id).sort
+  end
+
+  test "latest outcomes break terminal timestamp ties by id and keep blank identities separate" do
+    finished_at = 1.minute.ago
+    jobs = [nil, "", " "].map do |active_job_id|
+      DashboardJobRows.create_job!(
+        job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:, created_at: 5.minutes.ago, finished_at:,
+      )
+    end
+    DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: " ")
+
+    candidates = Dashboard::Run.latest_outcome_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME])
+
+    assert_equal [jobs.last.id], candidates.map(&:id)
+  end
+
+  test "latest outcomes propagate database failures" do
+    error = ActiveRecord::StatementInvalid.new("Outcome query failed")
+    Dashboard::Run.stubs(:dashboard_visible).raises(error)
+
+    raised = assert_raises(ActiveRecord::StatementInvalid) do
+      Dashboard::Run.latest_outcome_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME])
+    end
+
+    assert_same error, raised
+  end
+
   test "status and recorded_at resolve across dashboard-visible execution states" do
     failed_job = DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME,

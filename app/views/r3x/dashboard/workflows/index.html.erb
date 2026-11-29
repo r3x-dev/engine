@@ -3,7 +3,7 @@
 <section class="page-header">
   <div>
     <h2>Workflows</h2>
-    <p>Current workflows reconstructed from persisted runtime state, ordered for fast health checks.</p>
+    <p>Last recorded outcomes and latest activity from retained runtime state.</p>
   </div>
 </section>
 
@@ -18,13 +18,13 @@
             <%= dashboard_workflow_sort_link("Workflow", "workflow", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th aria-sort="<%= dashboard_workflow_sort_aria("health", active_sort: @sort, active_direction: @direction) %>">
-            <%= dashboard_workflow_sort_link("Health", "health", active_sort: @sort, active_direction: @direction) %>
+            <%= dashboard_workflow_sort_link("Last recorded outcome", "health", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th aria-sort="<%= dashboard_workflow_sort_aria("next_trigger", active_sort: @sort, active_direction: @direction) %>">
             <%= dashboard_workflow_sort_link("Next trigger", "next_trigger", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th aria-sort="<%= dashboard_workflow_sort_aria("last_run", active_sort: @sort, active_direction: @direction) %>">
-            <%= dashboard_workflow_sort_link("Last run", "last_run", active_sort: @sort, active_direction: @direction) %>
+            <%= dashboard_workflow_sort_link("Latest activity", "last_run", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th>Action</th>
         </tr>
@@ -41,7 +41,14 @@
             </td>
 
             <td>
-              <%= dashboard_health_pill(workflow[:health]) %>
+              <% if workflow[:last_outcome].present? %>
+                <%= link_to workflow_run_path(workflow[:last_outcome][:job_id]) do %>
+                  <%= dashboard_health_pill(workflow[:health]) %>
+                  <div class="meta"><%= dashboard_timestamp(workflow[:last_outcome][:recorded_at]) %></div>
+                <% end %>
+              <% else %>
+                <%= dashboard_health_pill(workflow[:health]) %>
+              <% end %>
             </td>
 
             <td><%= dashboard_optional_timestamp(workflow[:next_trigger_at], fallback: "Manual only") %></td>

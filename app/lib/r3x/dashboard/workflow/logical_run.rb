@@ -30,7 +30,7 @@ module R3x
         def summary
           {
             class_name: first_job.class_name,
-            error: last_job.failed_execution&.error,
+            error: outcome&.fetch(:error),
             job_id: last_job.id,
             priority: last_job.priority,
             queue_name: last_job.queue_name,
@@ -38,6 +38,19 @@ module R3x
             resumptions: last_job.observed_resumptions,
             status:,
             workflow_key:,
+          }
+        end
+
+        def outcome
+          return unless ::Dashboard::Run::OUTCOME_STATUSES.include?(status)
+
+          job = jobs.select { |fragment| fragment.status == status }.max_by { |fragment| [fragment.recorded_at, fragment.id] }
+
+          {
+            error: job.failed_execution&.error,
+            job_id: job.id,
+            recorded_at: job.recorded_at,
+            status:,
           }
         end
 

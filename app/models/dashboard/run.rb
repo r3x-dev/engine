@@ -5,6 +5,7 @@ module Dashboard
     include R3x::Concerns::Logger
 
     STATUSES = %w[blocked failed finished queued running sleeping scheduled].freeze
+    OUTCOME_STATUSES = %w[failed finished].freeze
     STATUS_PRIORITY = %w[running sleeping failed blocked queued scheduled finished].freeze
     LATEST_ACTIVITY_BUCKETS = [
       ["failed", :solid_queue_failed_executions, :created_at],
@@ -145,6 +146,19 @@ module Dashboard
         with_execution_associations.where(id: ids).to_a
       end
 
+      def latest_outcome_candidates(class_names:)
+        visible_class_names = Array(class_names).compact_blank
+        return [] if visible_class_names.empty?
+
+        ids = with(
+          dashboard_fragments: recent_fragments(class_names: visible_class_names),
+          dashboard_runs: ranked_logical_runs,
+          dashboard_outcomes: ranked_outcome_fragments,
+        ).from("dashboard_outcomes AS #{quoted_table_name}").where(outcome_rank: 1).pluck(:id)
+
+        with_execution_associations.where(id: ids).to_a
+      end
+
       def normalize_arguments(argument)
         case argument
         when Array
@@ -182,7 +196,7 @@ module Dashboard
           status = bucket.start_with?("queued") ? "queued" : bucket
           activity_status_scope(base_scope, bucket)
             .select(
-              "#{quoted_table_name}.id, #{quoted_table_name}.created_at",
+              "#{quoted_table_name}.id, #{quoted_table_name}.class_name, #{quoted_table_name}.created_at",
               "#{logical_key_sql} AS logical_key",
               "#{recorded_at_sql(bucket, table_name, column_name)} AS recorded_at",
               "#{STATUS_PRIORITY.index(status)} AS status_priority",
@@ -194,7 +208,7 @@ module Dashboard
 
       def ranked_logical_runs
         selection = Arel.sql(<<~SQL.squish, running: STATUS_PRIORITY.index("running"), sleeping: STATUS_PRIORITY.index("sleeping"))
-          id, recorded_at,
+          id, logical_key, recorded_at,
           ROW_NUMBER() OVER (PARTITION BY logical_key ORDER BY created_at DESC, id DESC) AS fragment_rank,
           CASE
             WHEN MIN(status_priority) OVER (PARTITION BY logical_key) = :running
@@ -206,6 +220,20 @@ module Dashboard
         SQL
 
         from("dashboard_fragments").select(selection)
+      end
+
+      def ranked_outcome_fragments
+        from("dashboard_runs AS #{quoted_table_name}")
+          .joins(<<~SQL.squish)
+            INNER JOIN dashboard_fragments outcome
+              ON outcome.logical_key = #{quoted_table_name}.logical_key
+              AND outcome.status_priority = #{quoted_table_name}.status_priority
+          SQL
+          .where(fragment_rank: 1, status_priority: OUTCOME_STATUSES.map { |status| STATUS_PRIORITY.index(status) })
+          .select(Arel.sql(<<~SQL.squish))
+            outcome.id,
+            ROW_NUMBER() OVER (PARTITION BY outcome.class_name ORDER BY outcome.recorded_at DESC, outcome.id DESC) AS outcome_rank
+          SQL
       end
 
       def logical_key_sql
