@@ -564,6 +564,52 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_select "section.logs-placeholder-panel", count: 0
   end
 
+  [150, 151, 200].each do |record_count|
+    test "workflow run log panels show the latest entries and truncation for #{record_count} records" do
+      ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
+      ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+      entries = record_count.downto(1).map do |number|
+        {
+          "_time" => (@job.created_at + number.seconds).iso8601,
+          "_msg"  => number == record_count ? "Final failure" : "Entry #{number}",
+          "level" => number == record_count ? "error" : "info",
+        }
+      end
+
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .with(body: hash_including("query" => /\| sort by \(_time desc\) limit 151\z/, "limit" => "151"))
+        .to_return(status: 200, body: entries.first(151).map(&:to_json).join("\n"))
+
+      ["/workflow-runs/#{@job.id}", "/workflow-runs/#{@job.id}/logs"].each do |path|
+        get path
+
+        assert_response :success
+        assert_select ".log-entry", count: 150
+        assert_equal "Entry #{record_count - 149}", css_select(".log-message").first.text
+        assert_equal "Final failure", css_select(".log-message").last.text
+        assert_select ".log-entry-error .log-message", text: "Final failure"
+        assert_select ".log-tail-notice", count: record_count > 150 ? 1 : 0
+      end
+    end
+  end
+
+  test "workflow run logs still report truncation when all loaded records are malformed" do
+    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
+    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
+    entries = Array.new(151) { { "level" => "trace", "_msg" => "Malformed entry" } }
+
+    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+      .to_return(status: 200, body: entries.map(&:to_json).join("\n"))
+
+    get "/workflow-runs/#{@job.id}/logs"
+
+    assert_response :success
+    assert_select ".log-entry", count: 0
+    assert_select ".log-tail-notice", text: "Showing up to 150 latest log entries. Older entries are omitted."
+    assert_includes response.body, "No displayable log entries were found in the latest log window."
+    assert_not_includes response.body, "No indexed logs were found"
+  end
+
   test "running workflow run logs show waiting state before first line arrives" do
     ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
     ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
