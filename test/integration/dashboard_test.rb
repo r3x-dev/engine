@@ -264,7 +264,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
     SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "original fragment failure", created_at: 30.seconds.ago)
     DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], active_job_id: "mixed-failure",
-      created_at: 2.minutes.ago, finished_at: Time.current,
+      created_at: 2.minutes.ago, finished_at: Time.current
     )
 
     get "/workflows/test_workflow"

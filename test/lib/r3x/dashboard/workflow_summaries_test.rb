@@ -382,7 +382,7 @@ module R3x
       def create_outcome_job(status:, recorded_at:, active_job_id: SecureRandom.uuid)
         job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:,
-          created_at: recorded_at - 1.minute, finished_at: status == "finished" ? recorded_at : nil,
+          created_at: recorded_at - 1.minute, finished_at: status == "finished" ? recorded_at : nil
         )
         SolidQueue::FailedExecution.create!(job_id: job.id, error: "failure", created_at: recorded_at) if status == "failed"
         job
@@ -396,19 +396,19 @@ module R3x
         when "running"
           process = SolidQueue::Process.create!(
             kind: "Worker", last_heartbeat_at: Time.current, pid: Process.pid, hostname: "test",
-            metadata: "{}", name: "outcome-worker-#{job.id}",
+            metadata: "{}", name: "outcome-worker-#{job.id}"
           )
           SolidQueue::ClaimedExecution.create!(job_id: job.id, process_id: process.id)
         when "blocked"
+          job.update!(concurrency_key: "outcome-#{job.id}")
           SolidQueue::ReadyExecution.where(job_id: job.id).delete_all
-          SolidQueue::BlockedExecution.create!(
-            job_id: job.id, queue_name: "default", priority: 0, concurrency_key: "outcome-#{job.id}", expires_at: 1.hour.from_now,
-          )
+          SolidQueue::BlockedExecution.create!(job:)
         when "sleeping"
           job.update!(arguments: job.arguments.merge("resumptions" => 1))
         when "scheduled"
+          job.update!(scheduled_at: 1.hour.from_now)
           SolidQueue::ReadyExecution.where(job_id: job.id).delete_all
-          SolidQueue::ScheduledExecution.create!(job_id: job.id, queue_name: "default", priority: 0, scheduled_at: 1.hour.from_now)
+          SolidQueue::ScheduledExecution.create!(job:)
         end
         job
       end
