@@ -6,6 +6,10 @@ module R3x
       def initialize(**)
         super(:manual, **)
       end
+
+      def manual?
+        true
+      end
     end
   end
 end
