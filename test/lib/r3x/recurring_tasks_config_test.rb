@@ -176,6 +176,62 @@ module R3x
       assert_equal first_count, second_count
     end
 
+    test "schedule_all! updates scheduling fields without replacing operator metadata" do
+      workflow = Workflow::Registry.fetch("test_workflow")
+      trigger = workflow.schedulable_triggers.first
+      key = Workflow::RecurringTaskKey.build(workflow_key: workflow.workflow_key, trigger_key: trigger.unique_key)
+      task = SolidQueue::RecurringTask.create!(
+        key:, class_name: R3x::TestSupport::DashboardWorkflowJob.name, arguments: ["old"], schedule: "0 1 * * *",
+        queue_name: "old", priority: 7, description: "Operator description", static: false,
+      )
+
+      RecurringTasksConfig.schedule_all!
+      task.reload
+
+      assert_equal workflow.name, task.class_name
+      assert_equal [trigger.unique_key], task.arguments
+      assert_equal trigger.schedule, task.schedule
+      assert_equal workflow.queue_name, task.queue_name
+      assert_equal 7, task.priority
+      assert_equal "Operator description", task.description
+      assert_not_predicate task, :static?
+    end
+
+    test "schedule_all! refuses a static key collision and rolls back stale task deletion" do
+      workflow = Workflow::Registry.fetch("test_workflow")
+      trigger = workflow.schedulable_triggers.first
+      key = Workflow::RecurringTaskKey.build(workflow_key: workflow.workflow_key, trigger_key: trigger.unique_key)
+      task = SolidQueue::RecurringTask.create!(
+        key:, class_name: workflow.name, arguments: ["static"], schedule: "0 1 * * *", static: true,
+      )
+      stale_task = SolidQueue::RecurringTask.create!(
+        key: "workflow:audit_probe:schedule:stale", class_name: workflow.name, schedule: "0 1 * * *", static: false,
+      )
+      original_attributes = task.attributes
+
+      assert_raises(ActiveRecord::RecordNotUnique, ActiveRecord::RecordNotFound) do
+        RecurringTasksConfig.schedule_all!
+      end
+
+      assert_equal original_attributes, task.reload.attributes
+      assert_predicate SolidQueue::RecurringTask.where(id: stale_task.id), :exists?
+    end
+
+    test "schedule_all! validates schedules before committing stale task deletion" do
+      workflow = Workflow::Registry.fetch("test_workflow")
+      workflow.schedulable_triggers.first.stubs(:schedule).returns("not a schedule")
+      stale_task = SolidQueue::RecurringTask.create!(
+        key: "workflow:audit_probe:schedule:stale", class_name: workflow.name, schedule: "0 1 * * *", static: false,
+      )
+
+      error = assert_raises(ActiveRecord::RecordInvalid) do
+        RecurringTasksConfig.schedule_all!
+      end
+
+      assert error.record.errors.of_kind?(:schedule, :unsupported)
+      assert_predicate SolidQueue::RecurringTask.where(id: stale_task.id), :exists?
+    end
+
     test "load_and_schedule! propagates SQL errors from recurring task synchronization" do
       scheduling_error = ActiveRecord::StatementInvalid.new("Recurring task synchronization failed")
       RecurringTasksConfig.stubs(:schedule_all!).raises(scheduling_error)

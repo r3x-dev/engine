@@ -77,6 +77,11 @@ at boot. Rails still eager-loads some framework controllers during production
 boot, so the jobs profile also keeps `ActionController::Base.include_all_helpers`
 disabled to avoid helper-path scans pulling web-only constants back in.
 
+All schedulers sharing a database must load the same authoritative workflow
+catalog. Stop the old scheduler before starting one with a different catalog:
+each synchronization removes tasks absent from its catalog. Serializing database
+writes alone cannot make conflicting catalogs safe.
+
 ### Single-Process Puma Deployment
 
 Plain `bin/rails server` defaults to the combined web, Solid Queue, and workflow process. For an
@@ -110,6 +115,27 @@ directly, run `bin/rails db:prepare` first for the same environment.
 Recurring-task synchronization errors propagate and abort startup. Missing databases
 or queue tables are errors at this stage, just like invalid SQL or missing database
 permissions; the process does not continue with scheduling silently skipped.
+
+### Dashboard admission receipts
+
+Dashboard admission uses `r3x_workflow_admissions` to prevent a retried request
+from enqueueing another initial workflow fragment. Its receipt and the workflow
+job commit in one Solid Queue transaction. Dashboard-admitted workflows must use
+the Solid Queue adapter with immediate enqueue; deferred enqueue fails visibly.
+Ordinary workflow retries and continuations remain separate queue fragments.
+
+When first deploying admission receipts, pause new dashboard submissions and finish
+or explicitly reconcile old admission requests before switching workers. This
+includes failed or interrupted requests eligible for manual replay: the new table
+cannot establish whether an old attempt already enqueued a workflow. Apply the
+migration before starting the new workers, and avoid overlapping old and new
+admission workers. Existing workflow continuations do not need to be drained.
+
+Receipts intentionally have no expiry or foreign key to queue jobs. Keep them when
+clearing queue history; removing them allows old requests to enqueue again. If the
+queue moves to a separate database, move this table with it. This guarantee covers
+queue insertion; external effects in enqueue callbacks still need their own
+idempotency or post-commit delivery design.
 
 ## Vault Secrets
 

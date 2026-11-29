@@ -6,21 +6,8 @@ module R3x
 
     class << self
       def schedule_all!
-        tasks = []
+        tasks = task_definitions
         stale_count = 0
-
-        Workflow::Registry.all.each do |workflow_class|
-          triggers = workflow_class.schedulable_triggers
-          next if triggers.empty?
-
-          workflow_key = workflow_class.workflow_key
-
-          triggers.each do |trigger|
-            trigger_key = trigger.unique_key
-            key = Workflow::RecurringTaskKey.build(workflow_key:, trigger_key:)
-            tasks << [key, workflow_key, trigger_key, task_options_for(workflow_class:, trigger:)]
-          end
-        end
 
         SolidQueue::RecurringTask.transaction do
           stale_scope = SolidQueue::RecurringTask.dynamic
@@ -28,12 +15,12 @@ module R3x
           stale_count = stale_scope.delete_all
 
           tasks.each do |key, _, _, options|
-            task = SolidQueue::RecurringTask.dynamic.find_or_initialize_by(key:)
-            task.class_name = options[:class]
-            task.arguments = options[:args]
-            task.schedule = options[:schedule]
-            task.queue_name = options[:queue]
-            task.save!
+            attributes = {
+              class_name: options.fetch(:class), arguments: options.fetch(:args),
+              schedule: options.fetch(:schedule), queue_name: options.fetch(:queue),
+            }
+            task = SolidQueue::RecurringTask.dynamic.find_or_create_by!(key:) { |record| record.assign_attributes(attributes) }
+            task.update!(attributes)
           end
         end
 
@@ -52,24 +39,25 @@ module R3x
       end
 
       def to_h
-        result = {}
-
-        Workflow::Registry.all.each do |workflow_class|
-          triggers = workflow_class.schedulable_triggers
-          next if triggers.empty?
-
-          workflow_key = workflow_class.workflow_key
-
-          triggers.each do |trigger|
-            result_key = Workflow::RecurringTaskKey.build(workflow_key:, trigger_key: trigger.unique_key)
-            result[result_key] = task_options_for(workflow_class:, trigger:).stringify_keys
-          end
-        end
-
-        result
+        task_definitions.to_h { |key, _, _, options| [key, options.stringify_keys] }
       end
 
       private
+
+      def task_definitions
+        Workflow::Registry.all.flat_map do |workflow_class|
+          triggers = workflow_class.schedulable_triggers
+          next [] if triggers.empty?
+
+          workflow_key = workflow_class.workflow_key
+
+          triggers.map do |trigger|
+            trigger_key = trigger.unique_key
+            key = Workflow::RecurringTaskKey.build(workflow_key:, trigger_key:)
+            [key, workflow_key, trigger_key, task_options_for(workflow_class:, trigger:)]
+          end
+        end
+      end
 
       def task_options_for(workflow_class:, trigger:)
         queue_attr = workflow_class.queue_name
