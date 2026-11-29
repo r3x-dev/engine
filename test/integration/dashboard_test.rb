@@ -215,6 +215,69 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "&quot;exception_class&quot; =&gt;"
   end
 
+  test "a queued recovery keeps failure evidence visible across overview catalog and workflow detail" do
+    failed_job = DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], created_at: 5.minutes.ago,
+    )
+    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "delivery failed", created_at: 30.seconds.ago)
+    queued_job = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger])
+
+    get "/"
+
+    assert_response :success
+    assert_select ".overview-needs-attention-card", count: 1 do
+      assert_select "a[href='/workflow-runs/#{failed_job.id}']", text: "Latest failure"
+      assert_select "a[href='/workflow-runs/#{queued_job.id}']", text: /Latest activity: Queued/
+      assert_select ".overview-error-message", text: "delivery failed"
+    end
+
+    get "/workflows"
+
+    assert_response :success
+    assert_select "th", text: /Last recorded outcome/
+    assert_select "th", text: /Latest activity/
+    assert_select "td a[href='/workflow-runs/#{failed_job.id}'] .pill", text: "Failed"
+    assert_select "td a[href='/workflow-runs/#{queued_job.id}'] .pill", text: "Queued"
+
+    get "/workflows/test_workflow"
+
+    assert_response :success
+    assert_select ".stat a[href='/workflow-runs/#{failed_job.id}'] .pill", text: "Failed"
+    assert_select ".stat a[href='/workflow-runs/#{queued_job.id}'] .pill", text: "Queued"
+  end
+
+  test "a successful recovery clears needs attention only after a terminal outcome exists" do
+    failed_job = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger])
+    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "delivery failed", created_at: 1.minute.ago)
+    DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], finished_at: Time.current)
+
+    get "/"
+
+    assert_response :success
+    assert_select ".overview-needs-attention-card", count: 0
+  end
+
+  test "a last outcome failure link retains the error from an older logical run fragment" do
+    failed_job = DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], active_job_id: "mixed-failure", created_at: 5.minutes.ago,
+    )
+    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "original fragment failure", created_at: 30.seconds.ago)
+    DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], active_job_id: "mixed-failure",
+      created_at: 2.minutes.ago, finished_at: Time.current,
+    )
+
+    get "/workflows/test_workflow"
+
+    assert_response :success
+    assert_select ".stat a[href='/workflow-runs/#{failed_job.id}'] .pill", text: "Failed"
+
+    get "/workflow-runs/#{failed_job.id}"
+
+    assert_response :success
+    assert_select ".failure-summary", text: /original fragment failure/
+  end
+
   test "root overview orders needs attention by actual failure time, not later heartbeat time" do
     clear_tables
 
@@ -248,8 +311,8 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_includes response.body, "Overview"
     assert_includes response.body, "View all runs"
-    assert_includes response.body, "Last run"
-    assert_includes response.body, "Last seen"
+    assert_includes response.body, "Last recorded outcome"
+    assert_includes response.body, "Latest activity"
     assert_includes response.body, "Triggers"
     assert_includes response.body, @trigger
     assert_includes response.body, "Run now"

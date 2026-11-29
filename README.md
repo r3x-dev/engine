@@ -87,6 +87,12 @@ toolchain run in the development image; host Ruby is optional.
 
 Open http://localhost:3000/ for the workflow dashboard.
 
+The dashboard separates the last recorded workflow outcome from its latest activity. A new
+queued or running execution does not clear a retained failure; a later finished logical run
+does. Outcomes include all fragments of a run and use the failure or finish time. They reflect
+retained queue records, not a durable incident history: retrying or removing records can leave
+no recorded outcome.
+
 The default development server loads `workflows/` and runs Solid Queue. For a production split
 deployment, use `bin/web` for the workflow-agnostic web process and run `bin/jobs-worker` plus
 `bin/jobs-scheduler` with `R3X_WORKFLOW_PATHS` in separate processes.
@@ -181,7 +187,7 @@ generation, SQL queries, and log reads. Existing project instructions and valida
 The default web surface is server-rendered and intentionally small:
 
 - `/` shows the workflow overview and recent runtime state
-- `/workflows` shows workflow health reconstructed from persisted queue data
+- `/workflows` separates last recorded outcomes from latest activity using retained queue data
 - `/workflow-runs` shows recent runs inside the Solid Queue retention window
 - `/ops/jobs` opens Flightdeck for queue inspection and operational actions
 

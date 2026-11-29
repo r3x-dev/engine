@@ -20,7 +20,7 @@
   <div class="page-header">
     <div>
       <h3 class="section-title">Needs attention</h3>
-      <p class="section-copy">Workflows with trigger errors or a latest failed run.</p>
+      <p class="section-copy">Workflows whose last recorded outcome is a failure. New activity does not clear a failure.</p>
     </div>
 
     <div class="actions">
@@ -65,7 +65,12 @@
             <% end %>
 
             <div class="pill-row">
-              <%= dashboard_pill(safe_join([ "Failed", dashboard_timestamp(workflow.dig(:last_run, :recorded_at)) ], " "), "muted") %>
+              <%= dashboard_pill(safe_join([ "Failed", dashboard_timestamp(workflow.dig(:last_outcome, :recorded_at)) ], " "), "muted") %>
+              <% if workflow[:last_run].present? && workflow[:last_run][:job_id] != workflow[:last_outcome][:job_id] %>
+                <%= link_to workflow_run_path(workflow[:last_run][:job_id]) do %>
+                  <%= dashboard_pill("Latest activity: #{dashboard_status_label(workflow[:last_run][:status])}", "info") %>
+                <% end %>
+              <% end %>
               <% if workflow[:next_trigger_at].present? %>
                 <%= dashboard_pill(safe_join([ "Next", dashboard_timestamp(workflow[:next_trigger_at]) ], " "), "muted") %>
               <% end %>
@@ -74,9 +79,7 @@
 
           <div class="actions">
             <%= link_to "Open workflow", workflow_path(workflow[:workflow_key]), class: "button subtle" %>
-            <% if workflow[:last_run].present? && workflow[:last_run][:status] == "failed" %>
-              <%= link_to "Latest failure", workflow_run_path(workflow[:last_run][:job_id]), class: "button subtle" %>
-            <% end %>
+            <%= link_to "Latest failure", workflow_run_path(workflow[:last_outcome][:job_id]), class: "button subtle" %>
           </div>
         </article>
       <% end %>

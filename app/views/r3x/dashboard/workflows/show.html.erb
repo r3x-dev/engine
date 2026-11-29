@@ -30,20 +30,29 @@
 <section class="panel">
   <div class="stats">
     <div class="stat">
-      <span class="label">Last run</span>
-      <% if @workflow[:last_run].present? %>
-        <strong>
-          <%= dashboard_status_pill(@workflow[:last_run][:status], error: @workflow[:last_run][:error]) %>
-        </strong>
-        <span class="meta"><%= dashboard_timestamp(@workflow[:last_run][:recorded_at]) %></span>
+      <span class="label">Last recorded outcome</span>
+      <% if @workflow[:last_outcome].present? %>
+        <%= link_to workflow_run_path(@workflow[:last_outcome][:job_id]) do %>
+          <strong><%= dashboard_health_pill(@workflow[:health]) %></strong>
+          <span class="meta"><%= dashboard_timestamp(@workflow[:last_outcome][:recorded_at]) %></span>
+        <% end %>
       <% else %>
-        <strong>No runs yet</strong>
+        <strong>No recorded outcome</strong>
       <% end %>
     </div>
 
     <div class="stat">
-      <span class="label">Last seen</span>
-      <strong><%= dashboard_optional_timestamp(@workflow[:last_seen_at], fallback: "Never") %></strong>
+      <span class="label">Latest activity</span>
+      <% if @workflow[:last_run].present? %>
+        <%= link_to workflow_run_path(@workflow[:last_run][:job_id]) do %>
+          <strong>
+            <%= dashboard_status_pill(@workflow[:last_run][:status], error: @workflow[:last_run][:error]) %>
+          </strong>
+          <span class="meta"><%= dashboard_timestamp(@workflow[:last_run][:recorded_at]) %></span>
+        <% end %>
+      <% else %>
+        <strong>No runs yet</strong>
+      <% end %>
     </div>
 
     <div class="stat">
@@ -51,6 +60,8 @@
       <strong><%= dashboard_optional_timestamp(@workflow[:next_trigger_at], fallback: "Manual only") %></strong>
     </div>
   </div>
+
+  <p class="section-copy">Outcomes reflect retained run records. Missing or retried history may have no recorded outcome.</p>
 
   <% failed_enqueue_requests = @enqueue_requests.select { |request| request.failed_execution.present? } %>
   <% if failed_enqueue_requests.any? %>

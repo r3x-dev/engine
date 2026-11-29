@@ -54,6 +54,7 @@ module R3x
           trigger_entries = trigger_entries_for(workflow_key:, recurring_tasks:)
           last_run = latest_run_for(workflow_key)
           last_run_summary = last_run && build_run_summary(last_run, workflow_key)
+          last_outcome = build_outcome_summary(latest_outcomes_by_workflow_key[workflow_key], workflow_key)
           preferred_recurring_task = recurring_tasks.find { |task| task.direct_workflow_class_name.present? } ||
             recurring_tasks.first
           manual_enqueue_options = ::Dashboard::Run.manual_enqueue_options_for(
@@ -65,8 +66,8 @@ module R3x
 
           {
             class_name: manual_enqueue_options&.fetch(:class_name),
-            health: health_for(last_run: last_run_summary),
-            last_seen_at: last_seen_at_for(last_run: last_run_summary),
+            health: health_for(last_outcome:),
+            last_outcome:,
             last_run: last_run_summary,
             flightdeck_path: "/ops/jobs",
             next_trigger_at: trigger_entries.filter_map { |entry| entry[:next_trigger_at] }.min,
@@ -80,6 +81,16 @@ module R3x
 
         def build_run_summary(run, workflow_key)
           Workflow::LogicalRun.new(jobs: related_jobs_for(run), workflow_key:).summary
+        end
+
+        def build_outcome_summary(candidate, workflow_key)
+          return if candidate.blank?
+
+          outcome = related_jobs_by_id[candidate.id]
+          return unless outcome && ::Dashboard::Run::OUTCOME_STATUSES.include?(outcome.status)
+
+          jobs = related_jobs_for(outcome)
+          Workflow::LogicalRun.new(jobs:, workflow_key:).outcome
         end
 
         def compare_workflows(left, right)
@@ -139,7 +150,7 @@ module R3x
         end
 
         def health_timestamp_for(workflow)
-          workflow.dig(:last_run, :recorded_at) || workflow[:last_seen_at]
+          workflow.dig(:last_outcome, :recorded_at)
         end
 
         def trigger_entries_for(workflow_key:, recurring_tasks:)
@@ -168,17 +179,17 @@ module R3x
           }
         end
 
-        def health_for(last_run:)
-          return failed_run_health(last_run) if last_run&.fetch(:status) == "failed"
-          return healthy_health if last_run.present?
+        def health_for(last_outcome:)
+          return failed_run_health(last_outcome) if last_outcome&.fetch(:status) == "failed"
+          return healthy_health if last_outcome.present?
 
           idle_health
         end
 
-        def failed_run_health(last_run)
+        def failed_run_health(last_outcome)
           {
-            detail: last_run[:error],
-            label: "Last run failed",
+            detail: last_outcome[:error],
+            label: "Failed",
             status: "failed",
           }
         end
@@ -186,7 +197,7 @@ module R3x
         def healthy_health
           {
             detail: nil,
-            label: "Healthy",
+            label: "Finished",
             status: "healthy",
           }
         end
@@ -194,7 +205,7 @@ module R3x
         def idle_health
           {
             detail: nil,
-            label: "No runs yet",
+            label: "No recorded outcome",
             status: "idle",
           }
         end
@@ -224,10 +235,6 @@ module R3x
           "observed"
         end
 
-        def last_seen_at_for(last_run:)
-          last_run&.fetch(:recorded_at)
-        end
-
         def latest_queue_name(workflow_key)
           latest_run_for(workflow_key)&.queue_name
         end
@@ -237,7 +244,15 @@ module R3x
         end
 
         def latest_runs_by_workflow_key
-          @latest_runs_by_workflow_key ||= latest_visible_runs.each_with_object({}) do |run, latest_runs|
+          @latest_runs_by_workflow_key ||= latest_by_workflow_key(latest_visible_runs)
+        end
+
+        def latest_outcomes_by_workflow_key
+          @latest_outcomes_by_workflow_key ||= latest_by_workflow_key(latest_outcome_candidates)
+        end
+
+        def latest_by_workflow_key(runs)
+          runs.each_with_object({}) do |run, latest_runs|
             workflow_key = catalog.class_names_to_keys[run.class_name]
             next if workflow_key.blank?
 
@@ -247,7 +262,11 @@ module R3x
         end
 
         def latest_visible_runs
-          ::Dashboard::Run.latest_activity_candidates(class_names: catalog.class_names_to_keys.keys)
+          @latest_visible_runs ||= ::Dashboard::Run.latest_activity_candidates(class_names: catalog.class_names_to_keys.keys)
+        end
+
+        def latest_outcome_candidates
+          @latest_outcome_candidates ||= ::Dashboard::Run.latest_outcome_candidates(class_names: catalog.class_names_to_keys.keys)
         end
 
         def related_jobs_for(run)
@@ -257,18 +276,23 @@ module R3x
         end
 
         def related_jobs_by_active_job_id
-          @related_jobs_by_active_job_id ||= begin
-            active_job_ids = latest_visible_runs.map(&:active_job_id).compact_blank.uniq
+          @related_jobs_by_active_job_id ||= related_jobs.group_by(&:active_job_id)
+        end
 
-            if active_job_ids.empty?
-              {}
-            else
-              ::Dashboard::Run
-                .with_execution_associations
-                .where(active_job_id: active_job_ids)
-                .to_a
-                .group_by(&:active_job_id)
-            end
+        def related_jobs_by_id
+          @related_jobs_by_id ||= related_jobs.index_by(&:id)
+        end
+
+        def related_jobs
+          @related_jobs ||= begin
+            candidates = latest_visible_runs + latest_outcome_candidates
+            active_job_ids = candidates.map(&:active_job_id).compact_blank.uniq
+
+            ::Dashboard::Run
+              .where(id: candidates.map(&:id))
+              .or(::Dashboard::Run.where(active_job_id: active_job_ids))
+              .with_execution_associations
+              .to_a
           end
         end
 
