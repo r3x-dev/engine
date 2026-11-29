@@ -66,6 +66,7 @@ class R3x::RecurringTasksConcurrencyTest < ActiveSupport::TestCase
       assert_not SolidQueue::RecurringTask.exists?(key: @key)
 
       2.times { release << true }
+
       threads.each { |thread| assert thread.join(10), "Scheduler did not finish within its database timeout" }
     end
 

@@ -131,6 +131,10 @@ cannot establish whether an old attempt already enqueued a workflow. Apply the
 migration before starting the new workers, and avoid overlapping old and new
 admission workers. Existing workflow continuations do not need to be drained.
 
+Rolling application code back also removes receipt enforcement. Pause admissions
+and reconcile eligible requests before that handover; retain the receipt table,
+because dropping it discards the deduplication history.
+
 Receipts intentionally have no expiry or foreign key to queue jobs. Keep them when
 clearing queue history; removing them allows old requests to enqueue again. If the
 queue moves to a separate database, move this table with it. This guarantee covers

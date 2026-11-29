@@ -33,7 +33,7 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
       perform_next
     end
 
-    assert_predicate request.reload, :finished?
+    assert_predicate request.reload.finished_at, :present?
     assert_equal 1, R3x::Workflow::Admission.where(workflow_job_id: request.workflow_job_id).count
   end
 

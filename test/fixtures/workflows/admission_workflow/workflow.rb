@@ -20,6 +20,9 @@ module Workflows
     after_enqueue do
       raise "Admission callback failed" if arguments.first == "raise_after_enqueue"
       raise ActiveRecord::Rollback if arguments.first == "rollback_after_enqueue"
+      if arguments.first == "rollback_before_commit"
+        SolidQueue::Record.connection.current_transaction.before_commit { raise ActiveRecord::Rollback }
+      end
     end
 
     around_enqueue do |job, enqueue|

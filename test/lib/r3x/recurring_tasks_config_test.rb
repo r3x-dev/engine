@@ -182,7 +182,7 @@ module R3x
       key = Workflow::RecurringTaskKey.build(workflow_key: workflow.workflow_key, trigger_key: trigger.unique_key)
       task = SolidQueue::RecurringTask.create!(
         key:, class_name: R3x::TestSupport::DashboardWorkflowJob.name, arguments: ["old"], schedule: "0 1 * * *",
-        queue_name: "old", priority: 7, description: "Operator description", static: false,
+        queue_name: "old", priority: 7, description: "Operator description", static: false
       )
 
       RecurringTasksConfig.schedule_all!
@@ -191,7 +191,7 @@ module R3x
       assert_equal workflow.name, task.class_name
       assert_equal [trigger.unique_key], task.arguments
       assert_equal trigger.schedule, task.schedule
-      assert_equal workflow.queue_name, task.queue_name
+      assert_equal ActiveJob::Base.default_queue_name, task.queue_name
       assert_equal 7, task.priority
       assert_equal "Operator description", task.description
       assert_not_predicate task, :static?

@@ -8,15 +8,16 @@ module R3x
       self.table_name = "r3x_workflow_admissions"
 
       def self.admit!(workflow_job_id)
-        transaction(requires_new: true) do
+        completed = transaction(requires_new: true) do
           # rubocop:disable Rails/SkipsModelValidations -- The unique index arbitrates concurrent admission.
-          next unless insert({ workflow_job_id: }, unique_by: :workflow_job_id, returning: [:workflow_job_id]).any?
+          next true unless insert({ workflow_job_id: }, unique_by: :workflow_job_id, returning: [:workflow_job_id]).any?
           # rubocop:enable Rails/SkipsModelValidations
 
           yield
-        rescue ActiveRecord::Rollback
-          raise "Workflow admission was rolled back"
+          true
         end
+
+        raise "Workflow admission was rolled back" unless completed
       end
     end
   end

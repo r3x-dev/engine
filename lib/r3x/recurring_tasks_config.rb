@@ -16,8 +16,10 @@ module R3x
 
           tasks.each do |key, _, _, options|
             attributes = {
-              class_name: options.fetch(:class), arguments: options.fetch(:args),
-              schedule: options.fetch(:schedule), queue_name: options.fetch(:queue),
+              class_name: options.fetch(:class),
+              arguments: options.fetch(:args),
+              schedule: options.fetch(:schedule),
+              queue_name: options.fetch(:queue),
             }
             task = SolidQueue::RecurringTask.dynamic.find_or_create_by!(key:) { |record| record.assign_attributes(attributes) }
             task.update!(attributes)

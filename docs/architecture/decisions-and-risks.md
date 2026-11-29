@@ -13,8 +13,9 @@ decisions; the pull request checks and description own the final CI results.
   inheritance, and queue `active_job_id` remains nonunique for continuations.
 - **Partial admission failure:** an enqueue callback could fail after the child
   was inserted. A transaction/savepoint now rolls back the child, receipt and
-  concurrency state together. `ActiveRecord::Rollback` is converted to a visible
-  failure so the request cannot finish with no child. Deferred/foreign-adapter
+  concurrency state together. A completed-transaction result distinguishes success
+  from a swallowed `ActiveRecord::Rollback`, including commit callbacks, so the
+  request cannot finish with no child. Deferred/foreign-adapter
   enqueue is rejected before it can violate the atomicity contract.
 - **Swallowed inner rollback:** an `around_enqueue` callback can roll back its
   savepoint while Active Job retains success flags and a provider ID. Admission

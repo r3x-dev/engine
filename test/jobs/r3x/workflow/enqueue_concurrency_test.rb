@@ -25,7 +25,7 @@ class R3x::Workflow::EnqueueConcurrencyTest < ActiveSupport::TestCase
     workflow_job_id = SecureRandom.uuid
     serialized_request = R3x::Workflow::EnqueueJob.new(
       Workflows::AdmissionWorkflow.name, ["manual:manual"],
-      workflow_job_id:, queue_name: "default", priority: 0,
+      workflow_job_id:, queue_name: "default", priority: 0
     ).serialize
     ready = Queue.new
     release = Queue.new
@@ -55,6 +55,7 @@ class R3x::Workflow::EnqueueConcurrencyTest < ActiveSupport::TestCase
     assert_equal 2, connections.uniq.size
 
     2.times { release << true }
+
     threads.each { |thread| assert thread.join(10), "Admission did not finish within its database timeout" }
 
     assert_empty Array.new(failures.size) { failures.pop }
@@ -71,5 +72,18 @@ class R3x::Workflow::EnqueueConcurrencyTest < ActiveSupport::TestCase
       thread.kill if thread.alive?
       thread.join(10)
     end
+  end
+
+  test "rollback during commit fails admission without leaving a receipt or workflow" do
+    workflow_job_id = SecureRandom.uuid
+
+    error = assert_raises(RuntimeError) do
+      R3x::Workflow::EnqueueJob.perform_now(Workflows::AdmissionWorkflow.name, ["rollback_before_commit"], workflow_job_id:, queue_name: "default", priority: 0)
+    end
+
+    assert_includes error.message, "admission was rolled back"
+    assert_empty R3x::Workflow::Admission.all
+    assert_empty SolidQueue::Job.all
+    assert_empty SolidQueue::Semaphore.all
   end
 end
