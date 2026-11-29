@@ -82,7 +82,7 @@ class R3x::Workflow::DeliveryTest < ActiveSupport::TestCase
     release = Queue.new
     outcomes = Queue.new
     workers = 2.times.map do
-      Thread.new do
+      Thread.new do # rubocop:disable ThreadSafety/NewThread -- Verify competing claims on independent connections.
         R3x::Workflow::Delivery.with_connection do
           start.pop
           result = R3x::Workflow::Delivery.record!(key: "concurrent") do
