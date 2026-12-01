@@ -7,12 +7,29 @@ module Workflows
     self.resume_options = { wait: 0 }
 
     class << self
-      def abort_execution? = false
-      def abort_resume? = false
-      def discard_resume? = false
-      def fail_after_progress? = false
-      def mutate_after_enqueue? = false
-      def enqueue_separate_run? = false
+      def abort_execution?
+        false
+      end
+
+      def abort_resume?
+        false
+      end
+
+      def discard_resume?
+        false
+      end
+
+      def fail_after_progress?
+        false
+      end
+
+      def mutate_after_enqueue?
+        false
+      end
+
+      def enqueue_separate_run?
+        false
+      end
     end
 
     before_perform do

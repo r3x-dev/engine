@@ -12,7 +12,9 @@ Rails.logger = ActiveSupport::TaggedLogging.new(logger)
 ActiveJob::Base.logger = Rails.logger
 
 class WorkflowCli < Thor
-  def self.exit_on_failure? = true
+  def self.exit_on_failure?
+    true
+  end
   namespace :workflow
 
   # "run" is a Thor reserved word, so we map it to "execute"

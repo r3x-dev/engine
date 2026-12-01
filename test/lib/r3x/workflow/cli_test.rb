@@ -47,7 +47,9 @@ module R3x
           end
         end
         registry = Module.new do
-          def self.all = []
+          def self.all
+            []
+          end
         end
 
         Cli.new(stdout: output, pack_loader:, registry:).list

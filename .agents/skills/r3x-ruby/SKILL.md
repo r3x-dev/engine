@@ -55,7 +55,7 @@ This project-specific skill takes precedence over general Ruby or Rails style sk
 ## CLI Scripts
 
 - Use Thor for interactive/multi-command `bin/` CLIs; do not use raw `OptionParser`.
-- Define each command with `desc` and `option`, set `def self.exit_on_failure? = true` and a `namespace`.
+- Define each command with `desc` and `option`, define `self.exit_on_failure?` returning `true`, and set a `namespace`.
 - Avoid Thor reserved method names (`run`, `invoke`, `shell`, `options`, `behavior`, `root`, `action`, `create_file`, `inside`, `run_ruby_script`); use `map "run" => :execute` if the command must be named `run`.
 - Thor `-h/--help` does not work on subcommands with required options; use `bin/tool help <command>`.
 

@@ -6,7 +6,9 @@ require "thor"
 require "signet/oauth_2/client"
 
 class GoogleOAuthCLI < Thor
-  def self.exit_on_failure? = true
+  def self.exit_on_failure?
+    true
+  end
   namespace :"google-oauth"
 
   desc "authorize", "Start OAuth2 authorization flow"

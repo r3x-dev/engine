@@ -44,7 +44,9 @@ class PreCommitTest < Minitest::Test
 
   private
 
-  def path(name) = File.join(@directory, name)
+  def path(name)
+    File.join(@directory, name)
+  end
 
   def script(name, body)
     File.write(path(name), "#!/bin/sh\n#{body}\n")

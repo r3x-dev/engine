@@ -38,6 +38,12 @@ Layout/EmptyLinesAroundAccessModifier:
   Enabled: true
   EnforcedStyle: around
 
+Layout/EmptyLineBetweenDefs:
+  Enabled: true
+  EmptyLineBetweenClassDefs: false
+  EmptyLineBetweenModuleDefs: false
+  AllowAdjacentOneLineDefs: false
+
 Style/ItBlockParameter:
   Enabled: true
   EnforcedStyle: allow_single_line
@@ -177,6 +183,10 @@ Minitest/MultipleAssertions:
 
 Style/MutableConstant:
   Enabled: true
+
+Style/EndlessMethod:
+  Enabled: true
+  EnforcedStyle: disallow
 
 Minitest/AssertPredicate:
   Enabled: true
