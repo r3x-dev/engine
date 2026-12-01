@@ -2,6 +2,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish stable and test from the current default branch
+        type: boolean
+        default: false
   pull_request:
     paths-ignore: &paths_ignore
       - '.agents/**'
@@ -299,12 +304,17 @@ jobs:
           RUBY
           done
 
+  # stable and test follow verified default-branch commits. Recover with a fresh
+  # CI run on the default branch and publish enabled.
   docker_publish:
     concurrency:
       group: ghcr-${{ github.repository }}
       queue: max
       cancel-in-progress: false
-    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      ((github.event_name == 'push' && !github.event.deleted) ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs:
       - scan_ruby
       - agents_lint
@@ -318,8 +328,31 @@ jobs:
       contents: read
       packages: write
     steps:
+      - &require_current_branch
+        name: Verify commit is still default-branch HEAD under package lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          default_head="$(gh api graphql \
+            -f query='query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                defaultBranchRef { prefix name target { oid } }
+              }
+            }' \
+            -f owner="${GITHUB_REPOSITORY_OWNER}" \
+            -f name="${GITHUB_REPOSITORY#*/}" \
+            --jq '.data.repository.defaultBranchRef | "\(.prefix)\(.name) @ \(.target.oid)"')"
+          run_head="${GITHUB_REF} @ ${GITHUB_SHA}"
+          if [[ "${run_head}" != "${default_head}" ]]; then
+            echo "::error::Run ${run_head} differs from default-branch HEAD ${default_head}. Start a new CI run on the default branch with publish enabled."
+            exit 1
+          fi
+
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -343,11 +376,14 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
             # stable release channel
             type=raw,value=stable
             # full length sha
             type=sha,format=long,prefix=
+
+      - *require_current_branch
 
       - name: Build and push production image
         uses: docker/build-push-action@v7
@@ -362,6 +398,8 @@ jobs:
             GIT_CODE_VERSION=${{ github.sha }}
           cache-from: type=gha,scope=docker-production
           cache-to: type=gha,mode=max,scope=docker-production
+
+      - *require_current_branch
 
       - name: Build and push workflow test image
         uses: docker/build-push-action@v7
