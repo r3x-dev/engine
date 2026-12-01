@@ -10,7 +10,15 @@ module R3x
       end
 
       test "jobs boot action only loads workflows when solid queue runs in puma" do
-        assert_equal :load, Entrypoint.jobs_boot_action(solid_queue_in_puma: "true")
+        %w[true 1].each do |value|
+          assert_equal :load, Entrypoint.jobs_boot_action(solid_queue_in_puma: value)
+        end
+      end
+
+      test "jobs boot action schedules when solid queue in puma is explicitly disabled" do
+        %w[false 0].each do |value|
+          assert_equal :load_and_schedule, Entrypoint.jobs_boot_action(solid_queue_in_puma: value)
+        end
       end
 
       test "web-only boot does not load workflows" do
@@ -38,6 +46,18 @@ module R3x
           Entrypoint.boot_server!(boot: build_boot_double(calls))
 
           assert_equal [:load_and_schedule], calls
+        end
+      end
+
+      test "invalid boolean Solid Queue configuration raises ArgumentError" do
+        ["fasle", "no", "f", "off", "False", " false "].each do |value|
+          with_env("SOLID_QUEUE_IN_PUMA" => value) do
+            error = assert_raises(ArgumentError) do
+              Entrypoint.boot_server!(boot: build_boot_double([]))
+            end
+
+            assert_equal "Invalid boolean for SOLID_QUEUE_IN_PUMA: #{value.inspect}", error.message
+          end
         end
       end
 

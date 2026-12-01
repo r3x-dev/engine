@@ -10,7 +10,7 @@ module R3x
       end
 
       def skip_cache?
-        R3x::Env.fetch_boolean("R3X_SKIP_CACHE") || false
+        R3x::Env.fetch_boolean("R3X_SKIP_CACHE", false)
       end
 
       def validate_skip_cache!

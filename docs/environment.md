@@ -4,6 +4,9 @@ This app is configured through environment variables. Do not document real
 secret values here, in workflow docs, or in examples. Use placeholder values
 that show shape only.
 
+Boolean flags parsed by R3x accept exactly `true`, `false`, `1`, or `0`. An unset
+or whitespace-only flag uses its default. Any other value raises an error when read.
+
 ## Runtime
 
 | Name | Required | Used by | Description | Example |

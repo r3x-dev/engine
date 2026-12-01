@@ -84,12 +84,14 @@ module R3x
     end
 
     test "rejects invalid global boolean even with per-feature real mode" do
-      with_env("R3X_DRY_RUN" => "maybe", "R3X_GMAIL_DRY_RUN" => "false") do
-        error = assert_raises(ArgumentError) do
-          Policy.dry_run_for(:gmail)
-        end
+      ["maybe", " false "].each do |value|
+        with_env("R3X_DRY_RUN" => value, "R3X_GMAIL_DRY_RUN" => "false") do
+          error = assert_raises(ArgumentError) do
+            Policy.dry_run_for(:gmail)
+          end
 
-        assert_equal 'Invalid boolean for R3X_DRY_RUN: "maybe"', error.message
+          assert_equal "Invalid boolean for R3X_DRY_RUN: #{value.inspect}", error.message
+        end
       end
     end
 

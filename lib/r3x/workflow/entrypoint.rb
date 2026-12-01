@@ -16,7 +16,7 @@ module R3x
       end
 
       def start_jobs!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        dispatch_boot!(jobs_boot_action(solid_queue_in_puma: env["SOLID_QUEUE_IN_PUMA"].presence), boot:)
+        dispatch_boot!(jobs_boot_action(solid_queue_in_puma: env["SOLID_QUEUE_IN_PUMA"]), boot:)
         cli.start(argv)
       end
 
@@ -48,7 +48,7 @@ module R3x
       end
 
       def enabled?(value)
-        ActiveModel::Type::Boolean.new.cast(value)
+        R3x::Env.parse_boolean("SOLID_QUEUE_IN_PUMA", value, false)
       end
     end
   end
