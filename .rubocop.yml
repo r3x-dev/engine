@@ -122,6 +122,11 @@ R3x/PreferHttpxRaiseForStatus:
     - 'app/**/*.rb'
     - 'lib/**/*.rb'
 
+R3x/AvoidEmptyHttpxOptions:
+  Enabled: true
+  Include:
+    - 'app/lib/r3x/client/**/*.rb'
+
 R3x/NoManualMethodPatchingInTests:
   Enabled: true
   Include:

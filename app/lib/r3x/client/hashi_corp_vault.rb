@@ -87,9 +87,9 @@ module R3x
       end
 
       def build_connection(token: nil)
-        headers = {}
-        headers["X-Vault-Token"] = token if token.present?
-        HTTPX.with(headers:)
+        return HTTPX if token.blank?
+
+        HTTPX.with(headers: { "X-Vault-Token" => token })
       end
 
       def vault_token
