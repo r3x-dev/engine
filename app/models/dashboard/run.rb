@@ -330,8 +330,10 @@ module Dashboard
         blocked_execution&.created_at || created_at
       when "scheduled"
         scheduled_execution&.scheduled_at || scheduled_at || created_at
-      else
+      when "finished"
         finished_at || updated_at
+      else
+        raise ArgumentError, "Unsupported run status: #{status.inspect}"
       end
     end
 
