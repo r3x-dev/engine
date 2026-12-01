@@ -21,9 +21,13 @@ module R3x
       end
 
       def create
-        request = Workflow::RunEnqueuer.new(workflow_key: params[:workflow_key], trigger_key: params[:trigger_key]).enqueue!
+        request_id = Workflow::RunEnqueuer.new(workflow_key: params[:workflow_key], trigger_key: params[:trigger_key]).enqueue!
 
-        redirect_to workflow_run_request_path(workflow_key: params[:workflow_key], id: request.id), status: :see_other
+        redirect_to workflow_run_request_path(workflow_key: params[:workflow_key], id: request_id), status: :see_other
+      rescue ::Dashboard::Run::EnqueueError
+        @enqueue_failed = true
+        load_workflow_show(params[:workflow_key])
+        render "r3x/dashboard/workflows/show", status: :internal_server_error
       end
     end
   end

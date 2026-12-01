@@ -805,6 +805,18 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_select "[data-r3x-run-tracking-url]"
   end
 
+  test "run now redirects to the saved request when immediate lookup is unavailable" do
+    Dashboard::EnqueueRequest.stubs(:find).raises(ActiveRecord::ConnectionNotEstablished, "request lookup unavailable")
+    requests = SolidQueue::Job.where(class_name: R3x::Workflow::EnqueueJob.name)
+
+    assert_difference -> { requests.count }, 1 do
+      post "/workflows/test_workflow/runs"
+    end
+
+    assert_response :see_other
+    assert_redirected_to "/workflows/test_workflow/run-requests/#{requests.sole.id}"
+  end
+
   test "workflow index shows run now for manual-only workflows discovered from direct runs" do
     clear_tables
     DashboardJobRows.create_job!(
@@ -824,7 +836,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "run request follows only its reserved workflow even before admission finishes" do
-    request = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "default", priority: 0)
+    request = Dashboard::EnqueueRequest.find(enqueue_request)
     target = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: request.workflow_job_id, finished_at: Time.current)
     DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: "another-run")
 
@@ -842,20 +854,20 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "run request polling waits for admission without requiring logs" do
-    request = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "default", priority: 0)
+    request_id = enqueue_request
 
-    get "/workflows/test_workflow/run-requests/#{request.id}.json"
+    get "/workflows/test_workflow/run-requests/#{request_id}.json"
 
     assert_response :success
     assert_equal({ "status" => "queued" }, response.parsed_body)
   end
 
   test "failed run requests show their error without claiming the workflow succeeded" do
-    request = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "default", priority: 0)
-    SolidQueue::ReadyExecution.where(job_id: request.id).delete_all
-    SolidQueue::FailedExecution.create!(job_id: request.id, error: { "exception_class" => "NameError", "message" => "Workflow is not loaded" })
+    request_id = enqueue_request
+    SolidQueue::ReadyExecution.where(job_id: request_id).delete_all
+    SolidQueue::FailedExecution.create!(job_id: request_id, error: { "exception_class" => "NameError", "message" => "Workflow is not loaded" })
 
-    get "/workflows/test_workflow/run-requests/#{request.id}"
+    get "/workflows/test_workflow/run-requests/#{request_id}"
 
     assert_response :success
     assert_includes response.body, "Run request failed"
@@ -864,7 +876,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "a finished request whose run was removed does not wait forever or choose another run" do
-    request = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "default", priority: 0)
+    request = Dashboard::EnqueueRequest.find(enqueue_request)
     SolidQueue::ReadyExecution.where(job_id: request.id).delete_all
     request.update!(finished_at: Time.current)
 
@@ -876,9 +888,9 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "run request lookup excludes ordinary jobs and requests for other workflows" do
-    request = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: "Workflows::OtherWorkflow", arguments: [], queue_name: "default", priority: 0)
+    request_id = enqueue_request(class_name: "Workflows::OtherWorkflow")
 
-    [request.id, @job.id].each do |id|
+    [request_id, @job.id].each do |id|
       get "/workflows/test_workflow/run-requests/#{id}"
 
       assert_response :not_found
@@ -908,10 +920,10 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "workflow detail displays failed admission errors and distinguishes admitted requests from run results" do
-    failed_request = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "default", priority: 0)
-    SolidQueue::ReadyExecution.where(job_id: failed_request.id).delete_all
-    SolidQueue::FailedExecution.create!(job_id: failed_request.id, error: { "exception_class" => "NameError", "message" => "Workflow is not loaded" })
-    admitted_request = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "default", priority: 0)
+    failed_request_id = enqueue_request
+    SolidQueue::ReadyExecution.where(job_id: failed_request_id).delete_all
+    SolidQueue::FailedExecution.create!(job_id: failed_request_id, error: { "exception_class" => "NameError", "message" => "Workflow is not loaded" })
+    admitted_request = Dashboard::EnqueueRequest.find(enqueue_request)
     SolidQueue::ReadyExecution.where(job_id: admitted_request.id).delete_all
     admitted_request.update!(finished_at: Time.current)
 
@@ -932,7 +944,23 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "workflow detail run now shows a safe message when enqueue fails" do
+    SolidQueue::Job.stubs(:enqueue).raises(SolidQueue::Job::EnqueueError, "queue storage unavailable")
+
+    assert_no_difference -> { SolidQueue::Job.count } do
+      post "/workflows/test_workflow/runs"
+    end
+
+    assert_response :internal_server_error
+    assert_select "[role=alert]", text: /Could not confirm the run request\. Check Run requests and Recent runs/
+    assert_not_includes response.body, "queue storage unavailable"
+  end
+
   private
+
+  def enqueue_request(class_name: WORKFLOW_JOB_CLASS_NAME)
+    Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name:, arguments: [], queue_name: "default", priority: 0)
+  end
 
   def clear_tables
     TestDbCleanup.clear_runtime_tables!

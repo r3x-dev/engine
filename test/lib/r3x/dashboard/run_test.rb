@@ -277,12 +277,13 @@ class Dashboard::RunTest < ActiveSupport::TestCase
   end
 
   test "enqueue_direct! persists a worker admission request with active job payload" do
-    job = Dashboard::Run.enqueue_direct!(
+    request_id = Dashboard::Run.enqueue_direct!(
       class_name: WORKFLOW_JOB_CLASS_NAME,
       arguments: ["schedule:abc123", { trigger_payload: { "id" => "42" } }],
       queue_name: "critical",
       priority: 7,
     )
+    job = Dashboard::EnqueueRequest.find(request_id)
 
     assert_equal "R3x::Workflow::EnqueueJob", job.class_name
     assert_equal "critical", job.queue_name
@@ -310,6 +311,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
 
     assert_includes output, "Dashboard direct enqueue failed"
     assert_includes output, "error_class=SolidQueue::Job::EnqueueError"
+    assert_includes output, "error_message=boom"
   end
 
   test "latest_activity_candidates keeps the latest candidate per class and status" do

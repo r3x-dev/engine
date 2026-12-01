@@ -25,6 +25,15 @@ module R3x
         Logs.configured?
       end
 
+      def load_workflow_show(workflow_key)
+        @workflow = Workflow::Summaries.new.find!(workflow_key)
+        @runs = Workflow::Runs.new(workflow_key:, limit: 10).all
+        @latest_failure = Workflow::Runs.new(workflow_key:, status: "failed", limit: 1).all.first
+        class_names = Workflow::Catalog.new.class_names_for(workflow_key)
+        @enqueue_requests = ::Dashboard::EnqueueRequest.for_workflow(class_names)
+          .with_execution_associations.order(created_at: :desc, id: :desc).limit(10)
+      end
+
       def render_not_found
         head :not_found
       end

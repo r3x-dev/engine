@@ -163,7 +163,8 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
   private
 
   def enqueue_request(arguments, class_name: Workflows::AdmissionWorkflow.name)
-    Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name:, arguments:, queue_name: "default", priority: 0)
+    request_id = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name:, arguments:, queue_name: "default", priority: 0)
+    Dashboard::EnqueueRequest.find(request_id)
   end
 
   def perform_next
