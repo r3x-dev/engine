@@ -12,9 +12,6 @@
       password: '{{ secrets.DHI_TOKEN }}',
     },
   ],
-  gitIgnoredAuthors: [
-    'renovate-ruby-fix@users.noreply.github.com',
-  ],
   customManagers: [
     {
       customType: 'regex',
