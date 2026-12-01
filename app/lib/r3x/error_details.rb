@@ -8,7 +8,7 @@ module R3x
 
     def initialize(error)
       @error = error
-      @parsed_error = parse_error
+      parsed_error = parse_error
       @error_class = parsed_error["error_class"].presence || parsed_error["exception_class"].presence
       @message = parsed_error["message"].presence || parsed_error["error_message"].presence || parsed_error["error"].presence
       @backtrace = Array(parsed_error["backtrace"] || parsed_error["trace"] || parsed_error["stack"]).compact_blank.presence
@@ -38,7 +38,7 @@ module R3x
 
     private
 
-    attr_reader :error, :parsed_error
+    attr_reader :error
 
     def parse_error
       case error

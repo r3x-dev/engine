@@ -92,8 +92,6 @@ module R3x
 
       private
 
-      attr_reader :verify_ssl, :timeout
-
       def filename_from_url(url, content_type:)
         filename = File.basename(URI.parse(url).path)
         filename = "downloaded_file" if filename.empty? || filename == "/"
