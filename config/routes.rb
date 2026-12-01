@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 Rails.application.routes.draw do
-  mount Flightdeck::Engine, at: "/ops/jobs"
-
   scope module: "r3x/dashboard" do
     root "overview#index"
 

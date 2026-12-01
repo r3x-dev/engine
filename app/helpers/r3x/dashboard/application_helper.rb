@@ -187,7 +187,6 @@ module R3x
           history: ["clock", :outline],
           launch: ["play", :solid],
           logs: ["document-text", :outline],
-          tune: ["cog-6-tooth", :outline],
           workflow: ["queue-list", :outline],
         }.fetch(name)
 

@@ -43,8 +43,6 @@ group :web do
   # Use the Puma web server [https://github.com/puma/puma]
   gem "puma", ">= 5.0"
 
-  # Solid Queue dashboard
-  gem "solid_queue-flightdeck"
   gem "heroicon"
 end
 

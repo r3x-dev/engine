@@ -19,7 +19,6 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
         workflow_entrypoint: defined?(R3x::Workflow::Entrypoint),
         registered_workflow: R3x::Workflow::Registry.fetch("test_workflow").name,
         routes_reloader_paths: Rails.application.routes_reloader.paths.map(&:to_s),
-        flightdeck: defined?(Flightdeck),
         puma: defined?(Puma),
         web_controller: defined?(R3x::WebController),
         dashboard: defined?(R3x::Dashboard),
@@ -36,7 +35,6 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
     assert_equal "constant", payload.fetch("workflow_entrypoint")
     assert_equal "Workflows::TestWorkflow", payload.fetch("registered_workflow")
     assert_not_includes payload.fetch("routes_reloader_paths"), Rails.root.join("config/routes.rb").to_s
-    assert_nil payload["flightdeck"]
     assert_nil payload.fetch("puma")
     assert_nil payload["web_controller"]
     assert_nil payload["dashboard"]

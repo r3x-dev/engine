@@ -4,8 +4,29 @@ require "test_helper"
 require "fileutils"
 require "shellwords"
 require "securerandom"
+require "tmpdir"
 
 class WorkflowBootTest < ActiveSupport::TestCase
+  test "production web profile renders the dashboard" do
+    # Rails test helpers load flash support, so render in a fresh process.
+    script = <<~'RUBY'
+      load Rails.root.join("db/schema.rb")
+      response = Rack::MockRequest.new(Rails.application).get("/")
+      abort "Expected GET / to return 200, got #{response.status}" unless response.status == 200
+    RUBY
+
+    Dir.mktmpdir do |dir|
+      output = run_command("bin/rails runner #{Shellwords.escape(script)} 2>&1", env: {
+        "RAILS_ENV"               => "production",
+        "R3X_RUNTIME_PROFILE"     => "web",
+        "R3X_SKIP_VAULT_ENV_LOAD" => "true",
+        "R3X_DATABASE_URL"        => "sqlite3:#{dir}/dashboard.sqlite3",
+      })
+
+      assert_predicate $?, :success?, output
+    end
+  end
+
   test "server hook does not load workflows when Puma is web-only" do
     script_path = Rails.root.join("tmp/server_hook_test_#{SecureRandom.hex(4)}.rb")
     idle_marker_path = Rails.root.join("tmp/server_idle_#{SecureRandom.hex(4)}.txt")

@@ -183,7 +183,6 @@ The default web surface is server-rendered and intentionally small:
 - `/` shows the workflow overview and recent runtime state
 - `/workflows` shows workflow health reconstructed from persisted queue data
 - `/workflow-runs` shows recent runs inside the Solid Queue retention window
-- `/ops/jobs` opens Flightdeck for queue inspection and operational actions
 
 Dashboard Run now queues an admission request for a worker that has loaded the
 workflow packs. The worker enqueues the real workflow through Active Job, so its
@@ -195,8 +194,8 @@ admission errors separately; an admitted request is not a successful workflow ru
 Requests reserve their workflow's Active Job ID before admission so concurrent
 starts, retries and continuations remain associated with the correct run.
 Requests are not automatically retried.
-Inspect Flightdeck before manually retrying a failed or interrupted request:
-a worker crash after admission can leave an unfinished request even though its
+Check workflow history and worker logs before manually retrying a failed or interrupted
+request. A worker crash after admission can leave an unfinished request even though its
 workflow was queued, so retrying that request can enqueue another run.
 
 Before deploying this request format, pause dashboard run submissions and finish

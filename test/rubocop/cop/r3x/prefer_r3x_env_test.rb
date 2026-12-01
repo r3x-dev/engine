@@ -69,7 +69,6 @@ module RuboCop
           assert_equal 1, investigate('ENV["R3X_FEATURE"]', "config/initializers/example.rb").size
           assert_equal 1, investigate('ENV.fetch("SOLID_QUEUE_IN_PUMA", "true")', "config/puma.rb").size
           assert_equal 1, investigate('ENV.fetch("SOLID_QUEUE_IN_PUMA", "true")', "lib/r3x/workflow/entrypoint.rb").size
-          assert_equal 1, investigate('ENV.fetch("FLIGHTDECK_AUTH_ENABLED", true)', "config/initializers/flightdeck.rb").size
         end
 
         def test_config_reads_of_framework_keys_and_dynamic_keys_are_allowed

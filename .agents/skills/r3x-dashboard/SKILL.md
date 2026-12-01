@@ -7,7 +7,7 @@ description: Implement or diagnose the R3x dashboard UI, run history, activity c
 
 Before changing dashboard SQL, read [Database and SQL](../r3x-runtime/SKILL.md#database-and-sql).
 
-- The default local UI is the server-rendered dashboard at `/`; Flightdeck (Solid Queue dashboard) remains at `/ops/jobs`.
+- The default local UI is the server-rendered dashboard at `/`.
 - Dashboard pages are DB-first and reconstructed from persisted Solid Queue recurring-task/job rows. Workflows with no persisted runtime artifacts are invisible by design.
 - Let dashboard database errors propagate to Rails error handling. Do not turn failed queries or a missing database/schema into empty collections; empty states require successful queries.
 - Overview and history share `Dashboard::Run.recent_ids`: filter and limit logical runs in SQL, then load their fragments. Preserve whole-run status precedence and order by the latest fragment's activity; break equal creation/activity timestamps with the job ID.

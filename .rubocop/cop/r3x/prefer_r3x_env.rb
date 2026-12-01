@@ -28,7 +28,7 @@ module RuboCop
 
         # Add unprefixed flags owned by R3x that treat blank as unset.
         # Framework and tooling keys follow their own contracts.
-        CONFIG_KEYS = %w[FLIGHTDECK_AUTH_ENABLED SOLID_QUEUE_IN_PUMA].freeze
+        CONFIG_KEYS = %w[SOLID_QUEUE_IN_PUMA].freeze
 
         def_node_matcher :direct_env_read, <<~PATTERN
           (send (const {nil? cbase} :ENV) {:[] :fetch :key? :present?} $_ ...)

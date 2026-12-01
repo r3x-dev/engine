@@ -85,8 +85,7 @@
       .section-copy,
       .page-header p,
       .meta,
-      .muted,
-      .notice {
+      .muted {
         color: var(--muted);
       }
 
@@ -96,7 +95,6 @@
       }
 
       .nav,
-      .toolbar,
       .actions,
       .pill-row {
         display: flex;
@@ -168,16 +166,10 @@
         color: var(--text);
       }
 
-      .notice,
       .panel {
         background: var(--panel);
         border: 1px solid var(--line);
         box-shadow: var(--shadow);
-      }
-
-      .notice {
-        padding: 12px 14px;
-        margin-bottom: 16px;
       }
 
       .panel {
@@ -515,19 +507,6 @@
         height: 100%;
       }
 
-      .utility-link {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        color: var(--muted);
-        font-size: 0.84rem;
-        text-decoration: none;
-      }
-
-      .utility-link:hover {
-        color: var(--text);
-      }
-
       .filter-chips {
         display: flex;
         gap: 8px;
@@ -812,7 +791,6 @@
           align-items: stretch;
         }
 
-        .toolbar,
         .nav,
         .actions,
         form.filters {
@@ -837,20 +815,12 @@
           <p class="tagline">Workflow runtime from the database</p>
         </div>
 
-        <div class="toolbar">
-          <nav class="nav">
-            <%= link_to dashboard_icon_label(:history, "Overview"), root_path, class: controller_name == "overview" ? "current" : nil %>
-            <%= link_to dashboard_icon_label(:workflow, "Workflows"), workflows_path, class: controller_name == "workflows" ? "current" : nil %>
-            <%= link_to dashboard_icon_label(:history, "Runs"), workflow_runs_path, class: controller_name == "workflow_runs" ? "current" : nil %>
-          </nav>
-
-          <%= link_to dashboard_icon_label(:tune, "Flightdeck"), flightdeck_path, class: "utility-link" %>
-        </div>
+        <nav class="nav">
+          <%= link_to dashboard_icon_label(:history, "Overview"), root_path, class: controller_name == "overview" ? "current" : nil %>
+          <%= link_to dashboard_icon_label(:workflow, "Workflows"), workflows_path, class: controller_name == "workflows" ? "current" : nil %>
+          <%= link_to dashboard_icon_label(:history, "Runs"), workflow_runs_path, class: controller_name == "workflow_runs" ? "current" : nil %>
+        </nav>
       </header>
-
-      <% if notice.present? %>
-        <aside class="notice"><strong>Queued:</strong> <%= notice %></aside>
-      <% end %>
 
       <%= yield %>
     </div>

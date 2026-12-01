@@ -782,10 +782,10 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, WORKFLOW_JOB_CLASS_NAME
   end
 
-  test "ops jobs route stays available" do
+  test "ops jobs route is no longer exposed" do
     get "/ops/jobs"
 
-    assert_response :success
+    assert_response :not_found
   end
 
   test "workflow detail can queue and display a run request from recurring task" do
