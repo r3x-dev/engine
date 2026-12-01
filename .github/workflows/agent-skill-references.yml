@@ -3,9 +3,9 @@ name: Agent skill references
 on:
   pull_request:
     paths: &skill_paths
-      - ".agents/skills/r3x-*/**/*.md"
+      - '.agents/skills/r3x-*/**/*.md'
   push:
-    branches: [main, "renovate/**"]
+    branches: [main, 'renovate/**']
     paths: *skill_paths
 
 permissions: {}
