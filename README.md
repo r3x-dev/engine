@@ -269,6 +269,14 @@ The generic `bin/jobs` entrypoint keeps the default Solid Queue behavior. The sp
 scheduler commands set the internal `jobs` runtime profile before boot, trimming web-only load from
 headless job pods while keeping the operator-facing commands stable.
 
+Solid Queue defaults to `fork`, which isolates its components in separate processes.
+If you scale workers by pod, `SOLID_QUEUE_SUPERVISOR_MODE=async` can reduce memory use
+by running each worker or scheduler pod's queue components in the supervisor process
+with a shared database connection pool. In `async` mode, Solid Queue ignores `JOB_CONCURRENCY`.
+`JOB_THREADS` still sets the worker's thread count. Compare pod memory and test shutdown
+during a job before adopting it.
+See [Solid Queue’s fork and async modes](https://github.com/rails/solid_queue/blob/v1.7.2/README.md#fork-vs-async-mode).
+
 Read [docs/deployment.md](docs/deployment.md) for Kubernetes process layouts, Vault configuration,
 database env vars, and shutdown behavior.
 
