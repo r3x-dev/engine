@@ -8,6 +8,13 @@ rollout, such as finishing in-flight work before deployment; incompatible old st
 should fail visibly rather than be silently converted or reconstructed. Identify
 affected state and the rollout boundary. Do not cancel jobs without authorization.
 
+Before adding a mode that handles the same input differently, check
+current callers, documented behavior, and relevant configuration.
+Keep a separate mode only if you can name a caller or documented
+requirement that still needs it. If one shared behavior would change
+a supported case, show the result for the same input before and after.
+Ask the user for a decision if they have not already made it.
+
 ## Agent Workflow
 
 - Run local agent commands through an existing `just` recipe or `./dockerized.sh COMMAND [ARG...]`. Direct runner invocations preserve the caller's directory inside this checkout; `just` recipes run at the project root. Run Rails and workflow commands from the root so `.env` and relative catalog paths resolve consistently.
