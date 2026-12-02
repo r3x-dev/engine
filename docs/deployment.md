@@ -171,6 +171,25 @@ that must boot Rails even when the Vault token is broken.
 
 ## Operations
 
+### Dashboard admission receipts
+
+The worker inserts a receipt in `r3x_workflow_admissions` and enqueues the
+workflow in one transaction on the Solid Queue connection. Dashboard-admitted
+workflows must use the Solid Queue adapter with immediate enqueue. External
+effects performed by enqueue callbacks need their own idempotency guarantees.
+
+On the first deployment, pause dashboard submissions. Finish pending requests
+with the old workers and reconcile interrupted or failed requests eligible for
+replay against workflow history and worker logs. An empty receipt table cannot
+identify workflows enqueued before the migration. Apply the migration before
+starting the new workers and avoid overlapping old and new admission workers.
+Existing workflow continuations may run throughout the switch.
+
+Keep receipts when pruning queue history. They have no expiry and must stay in
+the queue database if it moves. Before rolling workers back, pause admissions
+and reconcile requests again because the old workers ignore receipts. Retain the
+receipt table on rollback.
+
 ### Dashboard Access
 
 The dashboard intentionally has no application-level authentication. Keep it on a private network

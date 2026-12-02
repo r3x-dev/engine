@@ -193,16 +193,10 @@ provider. The workflow page keeps request history in technical details and surfa
 admission errors separately; an admitted request is not a successful workflow run.
 Requests reserve their workflow's Active Job ID before admission so concurrent
 starts, retries and continuations remain associated with the correct run.
-Requests are not automatically retried.
-Check workflow history and worker logs before manually retrying a failed or interrupted
-request. A worker crash after admission can leave an unfinished request even though its
-workflow was queued, so retrying that request can enqueue another run.
-
-Before deploying this request format, pause dashboard run submissions and finish
-pending admission requests with the old workers. Do not mix old and new web/worker
-versions during this switch. The new worker requires the reserved workflow job ID;
-old pending requests are intentionally incompatible.
-Existing workflow jobs and completed request history do not need conversion.
+Requests are retried manually. If a worker stops after enqueueing the workflow,
+replaying the same request acknowledges its durable admission receipt and skips
+the enqueue. A new Run now submission starts a separate request. Before switching
+workers, follow the [admission rollout](docs/deployment.md#dashboard-admission-receipts).
 
 If `R3X_LOGS_PROVIDER=victorialogs` and `R3X_VICTORIA_LOGS_URL` are configured, run pages can show
 indexed logs correlated by Active Job IDs. Set `R3X_LOG_FORMAT=json` when you want structured logs
