@@ -5,205 +5,62 @@ require "test_helper"
 module R3x
   module Workflow
     class ExecutionTest < ActiveSupport::TestCase
-      setup do
-        TestDbCleanup.clear_runtime_tables!
-      end
+      CRON_KEY = "workflow:test_workflow:schedule:daily"
 
-      teardown do
-        TestDbCleanup.clear_runtime_tables!
-      end
-
-      test "previous_run_at returns nil when no execution in solid_queue" do
-        execution = Execution.new(workflow_key: "nonexistent_workflow")
-
-        assert_nil execution.previous_run_at
-      end
-
-      test "previous_run_at finds production workflow recurring task key" do
-        task_key = "workflow:test_workflow:schedule:daily"
-        previous_run_at = 2.hours.ago.change(usec: 0)
-        job = create_workflow_job!(arguments: ["schedule:daily"])
-        SolidQueue::RecurringTask.create!(
-          key: task_key,
-          schedule: "0 * * * *",
-          class_name: R3x::TestSupport::DashboardWorkflowJob.name,
-          arguments: ["schedule:daily"],
-          queue_name: "default",
-        )
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: previous_run_at,
-          job_id: job.id,
-        )
-
+      test "previous_run_at returns nil without a retained occurrence" do
         execution = Execution.new(workflow_key: "test_workflow", trigger_key: "schedule:daily")
 
-        assert_equal previous_run_at, execution.previous_run_at
+        assert_nil execution.previous_run_at
+        assert_predicate execution, :first_run?
       end
 
       test "first recurring execution ignores current and later occurrences" do
-        task_key = "workflow:test_workflow:schedule:daily"
         current_run_at = 1.hour.ago.change(usec: 0)
-        current_job = create_workflow_job!(arguments: ["schedule:daily"])
-        create_recurring_task!(task_key:, arguments: ["schedule:daily"])
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: current_run_at,
-          job_id: current_job.id,
-        )
-        later_job = create_workflow_job!(arguments: ["schedule:daily"])
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: current_run_at + 1.hour,
-          job_id: later_job.id,
-        )
-
-        execution = Execution.new(
-          workflow_key: "test_workflow",
-          trigger_key: "schedule:daily",
-          active_job_id: current_job.active_job_id,
-        )
+        current_job = enqueue_cron_job(current_run_at)
+        enqueue_cron_job(current_run_at + 1.hour)
+        execution = Execution.new(workflow_key: "test_workflow", trigger_key: "schedule:daily", active_job_id: current_job.active_job_id)
 
         assert_nil execution.previous_run_at
         assert_predicate execution, :first_run?
       end
 
-      test "previous_run_at returns the previous recurring execution before the current job" do
-        task_key = "workflow:test_workflow:schedule:daily"
+      test "a rescheduled job still uses its original cron occurrence" do
         previous_run_at = 2.hours.ago.change(usec: 0)
-        current_run_at = 1.hour.ago.change(usec: 0)
-        previous_job = create_workflow_job!(arguments: ["schedule:daily"])
-        current_job = create_workflow_job!(arguments: ["schedule:daily"])
-        create_recurring_task!(task_key:, arguments: ["schedule:daily"])
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: previous_run_at,
-          job_id: previous_job.id,
-        )
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: current_run_at,
-          job_id: current_job.id,
-        )
-        later_job = create_workflow_job!(arguments: ["schedule:daily"])
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: current_run_at + 1.hour,
-          job_id: later_job.id,
-        )
-
-        execution = Execution.new(
-          workflow_key: "test_workflow",
-          trigger_key: "schedule:daily",
-          active_job_id: current_job.active_job_id,
-        )
-
-        assert_equal previous_run_at, execution.previous_run_at
-        assert_not_predicate execution, :first_run?
-      end
-
-      test "resumed execution uses the original recurring occurrence" do
-        task_key = "workflow:test_workflow:schedule:daily"
-        previous_run_at = 3.hours.ago.change(usec: 0)
         current_run_at = previous_run_at + 1.hour
-        create_recurring_task!(task_key:, arguments: ["schedule:daily"])
-        previous_job = create_workflow_job!(arguments: ["schedule:daily"])
-        SolidQueue::RecurringExecution.create!(task_key:, run_at: previous_run_at, job_id: previous_job.id)
+        enqueue_cron_job(previous_run_at)
+        current_job = enqueue_cron_job(current_run_at)
+        enqueue_cron_job(current_run_at + 1.hour)
+        execution = Execution.new(workflow_key: "test_workflow", trigger_key: "schedule:daily", active_job_id: current_job.active_job_id)
 
-        active_job = R3x::TestSupport::DashboardWorkflowJob.new("schedule:daily")
-        original_job = SolidQueue::Job.enqueue(active_job)
-        SolidQueue::RecurringExecution.create!(task_key:, run_at: current_run_at, job_id: original_job.id)
-        original_job.update!(finished_at: Time.current)
-        later_job = create_workflow_job!(arguments: ["schedule:daily"])
-        SolidQueue::RecurringExecution.create!(task_key:, run_at: current_run_at + 1.hour, job_id: later_job.id)
+        current_job.update!(scheduled_at: Time.current + 1.hour)
 
-        resumed_job = SolidQueue::Job.enqueue(ActiveJob::Base.deserialize(original_job.arguments))
-        execution = Execution.new(
-          workflow_key: "test_workflow",
-          trigger_key: "schedule:daily",
-          active_job_id: resumed_job.active_job_id,
-        )
-
-        assert_not_equal original_job.id, resumed_job.id
-        assert_equal original_job.active_job_id, resumed_job.active_job_id
         assert_equal previous_run_at, execution.previous_run_at
         assert_not_predicate execution, :first_run?
       end
 
-      test "manual execution without a recurring occurrence uses the latest retained history" do
-        task_key = "workflow:test_workflow:schedule:daily"
+      test "a manual execution uses the latest retained occurrence and memoizes it" do
         latest_run_at = 1.hour.ago.change(usec: 0)
-        create_recurring_task!(task_key:, arguments: ["schedule:daily"])
-        [latest_run_at, latest_run_at - 1.hour].each do |run_at|
-          job = create_workflow_job!(arguments: ["schedule:daily"])
-          SolidQueue::RecurringExecution.create!(task_key:, run_at:, job_id: job.id)
-        end
-        manual_job = create_workflow_job!(arguments: ["schedule:daily"])
-        execution = Execution.new(
-          workflow_key: "test_workflow",
-          trigger_key: "schedule:daily",
-          active_job_id: manual_job.active_job_id,
-        )
+        enqueue_cron_job(latest_run_at)
+        enqueue_cron_job(latest_run_at - 1.hour)
+        manual_job = GoodJob::Job.enqueue(R3x::TestSupport::DashboardWorkflowJob.new("schedule:daily"))
+        execution = Execution.new(workflow_key: "test_workflow", trigger_key: "schedule:daily", active_job_id: manual_job.active_job_id)
 
         assert_equal latest_run_at, execution.previous_run_at
         assert_not_predicate execution, :first_run?
-      end
 
-      test "previous_run_at is memoized" do
-        task_key = "workflow:test_memo:schedule:memo"
-        previous_run_at = 2.hours.ago.change(usec: 0)
-        job = create_workflow_job!(arguments: ["schedule:memo"])
-        create_recurring_task!(task_key:, arguments: ["schedule:memo"])
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: previous_run_at,
-          job_id: job.id,
-        )
+        enqueue_cron_job(latest_run_at + 1.hour)
 
-        execution = Execution.new(workflow_key: "test_memo", trigger_key: "schedule:memo")
-
-        t1 = execution.previous_run_at
-        t2 = execution.previous_run_at
-
-        assert_equal t1, t2
-        assert_equal previous_run_at, t1
-      end
-
-      test "first_run? returns true when no previous_run_at" do
-        execution = Execution.new(workflow_key: "new_workflow")
-
-        assert_predicate execution, :first_run?
-      end
-
-      test "first_run? returns false when previous_run_at exists" do
-        task_key = "workflow:test_fr:schedule:first_run"
-        job = create_workflow_job!(arguments: ["schedule:first_run"])
-        create_recurring_task!(task_key:, arguments: ["schedule:first_run"])
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: 2.hours.ago.change(usec: 0),
-          job_id: job.id,
-        )
-
-        execution = Execution.new(workflow_key: "test_fr", trigger_key: "schedule:first_run")
-
-        assert_not_predicate execution, :first_run?
+        assert_equal latest_run_at, execution.previous_run_at
       end
 
       private
 
-      def create_workflow_job!(arguments:)
-        SolidQueue::Job.enqueue(R3x::TestSupport::DashboardWorkflowJob.new(*arguments))
-      end
-
-      def create_recurring_task!(task_key:, arguments:)
-        SolidQueue::RecurringTask.create!(
-          key: task_key,
-          schedule: "0 * * * *",
-          class_name: R3x::TestSupport::DashboardWorkflowJob.name,
-          arguments:,
-          queue_name: "default",
-        )
+      def enqueue_cron_job(cron_at)
+        GoodJob::CurrentThread.within do |current_thread|
+          current_thread.cron_key = CRON_KEY
+          current_thread.cron_at = cron_at
+          GoodJob::Job.enqueue(R3x::TestSupport::DashboardWorkflowJob.new("schedule:daily"))
+        end
       end
     end
 

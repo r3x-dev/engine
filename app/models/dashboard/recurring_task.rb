@@ -1,12 +1,7 @@
 # frozen_string_literal: true
 
 module Dashboard
-  class RecurringTask < ApplicationRecord
-    self.table_name = "solid_queue_recurring_tasks"
-
-    serialize :arguments, coder: SolidQueue::RecurringTask::Arguments, default: []
-
-    scope :workflow_tasks, -> { where("key LIKE ?", R3x::Workflow::RecurringTaskKey::PATTERN).order(:key) }
+  class RecurringTask < R3x::RecurringTask
     scope :for_workflow_key, ->(workflow_key) do
       escaped_workflow_key = ActiveRecord::Base.sanitize_sql_like(workflow_key.to_s, "!")
       pattern = R3x::Workflow::RecurringTaskKey.build(workflow_key: escaped_workflow_key, trigger_key: "%")
@@ -39,15 +34,6 @@ module Dashboard
 
     def direct_workflow_class_name
       class_name.presence
-    end
-
-    def previous_run_at(active_job_id: nil)
-      executions = SolidQueue::RecurringExecution.where(task_key: key)
-      if active_job_id.present?
-        current_run_at = executions.joins(:job).where(SolidQueue::Job.table_name => { active_job_id: }).pick(:run_at)
-        executions = executions.where("run_at < ?", current_run_at) if current_run_at
-      end
-      executions.maximum(:run_at)
     end
 
     private

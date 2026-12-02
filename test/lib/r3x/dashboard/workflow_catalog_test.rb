@@ -36,13 +36,12 @@ module R3x
       end
 
       test "collects workflow keys from recurring tasks and direct workflow runs" do
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:scheduled_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:123"],
           queue_name: "default",
-          static: false,
         )
         DashboardJobRows.create_job!(
           job_class_name: "Workflows::ObservedWorkflow",
@@ -96,13 +95,12 @@ module R3x
       end
 
       test "maps concrete workflow class names to workflow keys and excludes unrelated jobs" do
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:123"],
           queue_name: "default",
-          static: false,
         )
         DashboardJobRows.create_job!(
           job_class_name: "CleanupJob",
@@ -121,13 +119,12 @@ module R3x
       test "keeps multiple class names for one workflow key in direct lookup" do
         legacy_class_name = DashboardTestWorkflows.ensure_class("LegacyTestWorkflow")
 
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:legacy",
           schedule: "0 * * * *",
           class_name: legacy_class_name,
           arguments: ["schedule:legacy"],
           queue_name: "default",
-          static: false,
         )
         DashboardJobRows.create_job!(
           job_class_name: "Workflows::TestWorkflow",
@@ -141,13 +138,12 @@ module R3x
       end
 
       test "ignores unrelated observed jobs without trigger_payload signature" do
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:123"],
           queue_name: "default",
-          static: false,
         )
         DashboardJobRows.create_job!(
           job_class_name: "CleanupJob",

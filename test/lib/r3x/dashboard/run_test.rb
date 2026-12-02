@@ -24,209 +24,64 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     assert_same error, raised
   end
 
-  test "recent ids skips the database when no workflow classes are visible" do
+  test "recent skips the database when no workflow classes are visible" do
     sql_events = []
     subscriber = ->(event) { sql_events << event.payload[:sql] unless event.payload[:name] == "SCHEMA" }
 
-    ids = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
-      Dashboard::Run.recent_ids(limit: 10, class_names: [nil, " "])
+    runs = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      Dashboard::Run.recent(limit: 10, class_names: [nil, " "]).with_first_attempt.includes(:waiting_claim).to_a
     end
 
-    assert_empty ids
+    assert_empty runs
     assert_empty sql_events
   end
 
-  test "status and recorded_at resolve across dashboard-visible execution states" do
-    failed_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:failed"],
-      created_at: 10.minutes.ago,
-      updated_at: 9.minutes.ago,
-    )
-    failed_at = 8.minutes.ago
-    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom", created_at: failed_at)
+  test "SQL filters and activity ordering match the persisted GoodJob states" do
+    created_at = 10.minutes.ago
+    times = {
+      "failed"    => 8.minutes.ago,
+      "finished"  => 7.minutes.ago,
+      "running"   => 6.minutes.ago,
+      "queued"    => 5.minutes.ago,
+      "blocked"   => 4.minutes.ago,
+      "sleeping"  => 3.minutes.ago,
+      "scheduled" => 30.minutes.from_now,
+    }
+    attributes_by_status = {
+      "failed"    => { finished_at: times.fetch("failed"), error: "boom" },
+      "finished"  => { finished_at: times.fetch("finished") },
+      "running"   => { performed_at: times.fetch("running") },
+      "queued"    => { scheduled_at: times.fetch("queued"), error: "Previous attempt" },
+      "blocked"   => { updated_at: times.fetch("blocked") },
+      "sleeping"  => { updated_at: times.fetch("sleeping"), scheduled_at: 20.minutes.from_now },
+      "scheduled" => { scheduled_at: times.fetch("scheduled") },
+    }
+    run_ids = attributes_by_status.to_h do |status, attributes|
+      job = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at:, **attributes)
+      DashboardJobRows.block_job!(job_id: job.id) if status == "blocked"
+      job.update_columns(serialized_params: job.serialized_params.merge("resumptions" => 1), updated_at: times.fetch(status)) if status == "sleeping"
 
-    finished_at = 7.minutes.ago
-    finished_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:finished"],
-      finished_at:,
-      created_at: 9.minutes.ago,
-      updated_at: finished_at,
-    )
+      run = Dashboard::Run.find(job.id)
 
-    running_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:running"],
-      created_at: 8.minutes.ago,
-      updated_at: 7.minutes.ago,
-    )
-    running_at = 6.minutes.ago
-    claim_job!(running_job, claimed_at: running_at)
-
-    queued_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:queued"],
-      created_at: 7.minutes.ago,
-      updated_at: 7.minutes.ago,
-    )
-    queued_at = 5.minutes.ago
-    SolidQueue::ReadyExecution.find_by!(job_id: queued_job.id).update!(created_at: queued_at)
-
-    blocked_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:blocked"],
-      concurrency_key: "demo-key",
-      created_at: 6.minutes.ago,
-      updated_at: 6.minutes.ago,
-    )
-    SolidQueue::ReadyExecution.find_by!(job_id: blocked_job.id).destroy!
-    blocked_at = 4.minutes.ago
-    SolidQueue::BlockedExecution.create!(job_id: blocked_job.id, queue_name: "default", priority: 0, concurrency_key: "demo-key", expires_at: 1.hour.from_now, created_at: blocked_at)
-
-    scheduled_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:scheduled"],
-      created_at: 5.minutes.ago,
-      updated_at: 5.minutes.ago,
-      scheduled_at: 3.minutes.ago,
-    )
-    scheduled_at = 2.minutes.ago
-    SolidQueue::ScheduledExecution.create!(
-      job_id: scheduled_job.id,
-      queue_name: scheduled_job.queue_name,
-      priority: scheduled_job.priority,
-      scheduled_at:,
-      created_at: 5.minutes.ago,
-    )
-
-    sleeping_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:sleeping"],
-      created_at: 4.minutes.ago,
-      updated_at: 4.minutes.ago,
-      scheduled_at: 30.minutes.from_now,
-    )
-    sleeping_job.update!(arguments: sleeping_job.arguments.merge("resumptions" => 1))
-    SolidQueue::ReadyExecution.where(job_id: sleeping_job.id).delete_all
-    sleeping_at = 3.minutes.ago
-    SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: sleeping_job.id).update!(
-      queue_name: sleeping_job.queue_name,
-      priority: sleeping_job.priority,
-      scheduled_at: sleeping_job.scheduled_at,
-      created_at: sleeping_at,
-    )
-
-    fallback_queued_job = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:fallback"],
-      created_at: 4.minutes.ago,
-      updated_at: 4.minutes.ago,
-    )
-    SolidQueue::ReadyExecution.find_by!(job_id: fallback_queued_job.id).destroy!
-
-    runs = Dashboard::Run.where(id: [
-      failed_job.id,
-      finished_job.id,
-      running_job.id,
-      queued_job.id,
-      blocked_job.id,
-      scheduled_job.id,
-      sleeping_job.id,
-      fallback_queued_job.id,
-    ]).with_execution_associations.index_by(&:id)
-
-    assert_equal "failed", runs.fetch(failed_job.id).status
-    assert_equal failed_at.to_i, runs.fetch(failed_job.id).recorded_at.to_i
-
-    assert_equal "finished", runs.fetch(finished_job.id).status
-    assert_equal finished_at.to_i, runs.fetch(finished_job.id).recorded_at.to_i
-
-    assert_equal "running", runs.fetch(running_job.id).status
-    assert_equal running_at.to_i, runs.fetch(running_job.id).recorded_at.to_i
-
-    assert_equal "queued", runs.fetch(queued_job.id).status
-    assert_equal queued_at.to_i, runs.fetch(queued_job.id).recorded_at.to_i
-
-    assert_equal "blocked", runs.fetch(blocked_job.id).status
-    assert_equal blocked_at.to_i, runs.fetch(blocked_job.id).recorded_at.to_i
-
-    assert_equal "scheduled", runs.fetch(scheduled_job.id).status
-    assert_equal scheduled_job.scheduled_at.to_i, runs.fetch(scheduled_job.id).recorded_at.to_i
-
-    assert_equal "sleeping", runs.fetch(sleeping_job.id).status
-    assert_equal sleeping_at.to_i, runs.fetch(sleeping_job.id).recorded_at.to_i
-
-    assert_equal "queued", runs.fetch(fallback_queued_job.id).status
-    assert_equal fallback_queued_job.created_at.to_i, runs.fetch(fallback_queued_job.id).recorded_at.to_i
-
-    assert_equal [sleeping_job.id], Dashboard::Run.for_status("sleeping").pluck(:id)
-    assert_not_includes Dashboard::Run.for_status("scheduled").pluck(:id), sleeping_job.id
-
-    ordered_runs = runs.values.sort_by { |run| [run.recorded_at, run.id] }.reverse
-
-    assert_equal ordered_runs.map(&:id), Dashboard::Run.recent_ids(limit: 10, class_names: [WORKFLOW_JOB_CLASS_NAME])
-    Dashboard::Run::STATUSES.each do |status|
-      expected_ids = ordered_runs.select { |run| run.status == status }.map(&:id)
-
-      assert_equal expected_ids, Dashboard::Run.recent_ids(limit: 10, class_names: [WORKFLOW_JOB_CLASS_NAME], status:)
+      assert_equal status, run.status
+      assert_equal times.fetch(status).to_i, run.recorded_at.to_i
+      assert_equal [job.id], Dashboard::Run.for_status(status).ids
+      [status, job.id]
     end
+
+    expected_ids = times.sort_by { |_, time| time }.reverse.map { |status, _| run_ids.fetch(status) }
+
+    assert_equal expected_ids, Dashboard::Run.recent(limit: 10, class_names: [WORKFLOW_JOB_CLASS_NAME]).map(&:id)
   end
 
-  test "logical selection keeps blank job identities separate and breaks timestamp ties by id" do
+  test "recent runs break equal timestamps by job id" do
     created_at = 5.minutes.ago
     finished_at = 1.minute.ago
-    jobs = [nil, "", " ", "same-run", "same-run"].map do |active_job_id|
-      DashboardJobRows.create_job!(
-        job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:, created_at:, finished_at:,
-      )
+    jobs = 3.times.map do
+      DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at:, finished_at:)
     end
 
-    assert_equal [jobs.last.id, *jobs.first(3).reverse.map(&:id)],
-      Dashboard::Run.recent_ids(limit: 10, class_names: [WORKFLOW_JOB_CLASS_NAME])
-  end
-
-  test "logical selection preserves status precedence across mixed fragments" do
-    scenarios = [
-      %w[failed running running],
-      %w[failed sleeping sleeping],
-      %w[failed blocked failed],
-      %w[failed finished failed],
-      %w[queued finished sleeping],
-    ]
-    expected_ids_by_status = Hash.new { |hash, key| hash[key] = [] }
-    scenarios.each_with_index do |(first_status, last_status, expected_status), index|
-      active_job_id = "mixed-status-#{index}"
-      first = DashboardJobRows.create_job!(
-        job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:, created_at: 5.minutes.ago,
-      )
-      SolidQueue::FailedExecution.create!(job_id: first.id, error: "failure") if first_status == "failed"
-      last = DashboardJobRows.create_job!(
-        job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:, created_at: 2.minutes.ago,
-      )
-      last.update!(arguments: last.arguments.merge("resumptions" => 1))
-      case last_status
-      when "running"
-        claim_job!(last, claimed_at: 1.minute.ago)
-      when "finished"
-        last.update!(finished_at: 1.minute.ago)
-      when "blocked"
-        last.update!(concurrency_key: active_job_id)
-        SolidQueue::ReadyExecution.where(job_id: last.id).delete_all
-        SolidQueue::BlockedExecution.create!(
-          job_id: last.id, queue_name: "default", priority: 0, concurrency_key: active_job_id, expires_at: 1.hour.from_now,
-        )
-      when "sleeping"
-        # A queued continuation is sleeping until a worker claims it.
-      end
-      expected_ids_by_status[expected_status] << last.id
-    end
-
-    Dashboard::Run::STATUSES.each do |status|
-      ids = Dashboard::Run.recent_ids(limit: 10, class_names: [WORKFLOW_JOB_CLASS_NAME], status:)
-
-      assert_equal expected_ids_by_status[status].sort, ids.sort
-    end
+    assert_equal jobs.map(&:id).sort.reverse, Dashboard::Run.recent(limit: 10, class_names: [WORKFLOW_JOB_CLASS_NAME]).map(&:id)
   end
 
   test "workflow payload helpers parse serialized workflow arguments" do
@@ -234,7 +89,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
       job_class_name: WORKFLOW_JOB_CLASS_NAME,
       arguments: ["schedule:abc123", { trigger_payload: { "id" => "42" } }],
     )
-    run = Dashboard::Run.new(arguments: raw_arguments)
+    run = Dashboard::Run.new(serialized_params: raw_arguments)
 
     assert_equal ["schedule:abc123", { trigger_payload: { "id" => "42" } }], run.workflow_arguments
     assert_equal "schedule:abc123", run.trigger_key
@@ -274,12 +129,12 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     assert_equal 7, job.priority
     assert_equal WORKFLOW_JOB_CLASS_NAME, job.workflow_arguments.first
     assert_equal ["schedule:abc123", { trigger_payload: { "id" => "42" } }], job.workflow_arguments.second
-    assert SolidQueue::ReadyExecution.exists?(job_id: job.id)
+    assert_equal "queued", job.status
   end
 
   test "enqueue_direct! maps framework enqueue errors to dashboard error" do
     output = capture_logged_output do
-      SolidQueue::Job.stubs(:enqueue).raises(SolidQueue::Job::EnqueueError, "boom")
+      GoodJob::Job.stubs(:enqueue).raises(ActiveRecord::StatementInvalid, "boom")
 
       error = assert_raises(Dashboard::Run::EnqueueError) do
         Dashboard::Run.enqueue_direct!(
@@ -294,11 +149,11 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     end
 
     assert_includes output, "Dashboard direct enqueue failed"
-    assert_includes output, "error_class=SolidQueue::Job::EnqueueError"
+    assert_includes output, "error_class=ActiveRecord::StatementInvalid"
     assert_includes output, "error_message=boom"
   end
 
-  test "latest_activity_candidates keeps the latest candidate per class and status" do
+  test "latest_activity_candidates keeps the latest candidate per class" do
     other_workflow_class_name = DashboardTestWorkflows.ensure_class("OtherWorkflow")
 
     old_failed_job = DashboardJobRows.create_job!(
@@ -307,7 +162,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
       created_at: 20.minutes.ago,
       updated_at: 20.minutes.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: old_failed_job.id, error: "old", created_at: 20.minutes.ago)
+    DashboardJobRows.fail_job!(job_id: old_failed_job.id, error: "old", created_at: 20.minutes.ago)
 
     latest_failed_job = DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -315,7 +170,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
       created_at: 10.minutes.ago,
       updated_at: 10.minutes.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: latest_failed_job.id, error: "latest", created_at: 1.minute.ago)
+    DashboardJobRows.fail_job!(job_id: latest_failed_job.id, error: "latest", created_at: 1.minute.ago)
 
     finished_job = DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -331,7 +186,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
       created_at: 5.minutes.ago,
       updated_at: 5.minutes.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: other_failed_job.id, error: "other", created_at: 3.minutes.ago)
+    DashboardJobRows.fail_job!(job_id: other_failed_job.id, error: "other", created_at: 3.minutes.ago)
 
     unrelated_job = DashboardJobRows.create_job!(
       job_class_name: "CleanupJob",
@@ -339,32 +194,16 @@ class Dashboard::RunTest < ActiveSupport::TestCase
       created_at: 30.seconds.ago,
       updated_at: 30.seconds.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: unrelated_job.id, error: "cleanup", created_at: 30.seconds.ago)
+    DashboardJobRows.fail_job!(job_id: unrelated_job.id, error: "cleanup", created_at: 30.seconds.ago)
 
     candidate_ids = Dashboard::Run
       .latest_activity_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME, other_workflow_class_name])
       .map(&:id)
 
     assert_includes candidate_ids, latest_failed_job.id
-    assert_includes candidate_ids, finished_job.id
+    assert_not_includes candidate_ids, finished_job.id
     assert_includes candidate_ids, other_failed_job.id
     assert_not_includes candidate_ids, old_failed_job.id
     assert_not_includes candidate_ids, unrelated_job.id
-  end
-
-  private
-
-  def claim_job!(job, claimed_at:)
-    process = SolidQueue::Process.create!(
-      kind: "Worker",
-      last_heartbeat_at: Time.current,
-      pid: Process.pid,
-      hostname: "test",
-      metadata: "{}",
-      name: "test-worker-#{job.id}",
-      created_at: Time.current,
-    )
-
-    SolidQueue::ClaimedExecution.create!(job_id: job.id, process_id: process.id, created_at: claimed_at)
   end
 end

@@ -16,9 +16,7 @@
     "storage",
     "/workflows",
     "config/database.yml",
-    "config/cache.yml",
-    "config/queue.yml",
-    "config/queue.worker.yml"
+    "config/cache.yml"
   ],
   "plugins": ["https://plugins.dprint.dev/g-plane/pretty_yaml-v0.6.0.wasm"]
 }

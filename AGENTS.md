@@ -63,7 +63,7 @@ Early-gate reminders (full rules live in the skills above):
 - Framework/runtime code lives in the app and `lib/r3x/`; user workflow packs live under `workflows/`.
 - Workflows subclass `R3x::Workflow::Base`, declare triggers through the DSL, and implement `#run`.
 - Workflow classes are real `ApplicationJob`s so workflow code can use `ActiveJob::Continuable` and `step` on the actual job instance.
-- Solid Queue is the Active Job backend. App, queue, and cache tables currently share the primary Active Record connection in development and production; queue inserts can participate in app transactions. Revisit transactional assumptions if Solid Queue/Cache moves to another DB or backend.
+- GoodJob is the Active Job backend. App, queue, and cache tables currently share the primary Active Record connection in development and production; queue inserts can participate in app transactions. Revisit transactional assumptions if GoodJob or Solid Cache moves to another DB or backend.
 - PostgreSQL is the database in every environment. Production requires `R3X_DATABASE_URL`.
 - Secrets are ENV-only. Do not rely on Rails encrypted credentials or `RAILS_MASTER_KEY`; provide `SECRET_KEY_BASE` and integration secrets through env/Vault.
 - Vault env bootstrap supports `R3X_VAULT_TOKEN` or Kubernetes auth via `R3X_VAULT_AUTH_METHOD=kubernetes` and `R3X_VAULT_KUBERNETES_ROLE`. Invalid configured Vault auth should fail fast at boot.
@@ -74,7 +74,7 @@ Early-gate reminders (full rules live in the skills above):
 - `app/lib/r3x/client/`: reusable outbound clients (such as HTTP and MCP) and provider integrations.
   Keep shared protocol code here; provider clients own env/auth configuration and workflow packs own tool-specific payloads.
 - `app/lib/r3x/dashboard/`: dashboard query/composition objects and log provider code.
-- `app/models/dashboard/`: dashboard-facing models over Solid Queue metadata.
+- `app/models/dashboard/`: dashboard-facing models over GoodJob metadata.
 - `app/controllers/r3x/`, `app/views/r3x/dashboard/`, `app/views/layouts/r3x/dashboard.html.erb`: dashboard and HTML surfaces in the API app.
 - `app/jobs/r3x/`: runtime support jobs.
 - `workflows/`: user workflow packs. Follow the [workflow verification rules](.agents/skills/r3x-workflows/SKILL.md#preserve-these-boundaries).

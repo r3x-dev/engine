@@ -28,7 +28,7 @@ Read before writing or updating engine tests, fixtures, stubs/mocks, RuboCop cop
 - Prefer `stubs`; use `expects` only when the call itself is the side effect being verified.
 - Do not change production APIs just to make tests easier. Test at the nearest owned boundary with Mocha, WebMock, fixtures, or plain Ruby fakes.
 - Avoid global method patching or restore-by-hand patterns in tests. `R3x/NoManualMethodPatchingInTests` enforces this for constant-level `define_singleton_method` and `singleton_class.{define_method,alias_method,remove_method}` in `test/**/*_test.rb`; use Mocha for class/global stubs and plain fake classes/objects for stateful collaborators.
-- Use WebMock for HTTP; keep Active Record queries and Solid Queue state real when practical. For external non-HTTP boundaries, use a narrow Mocha stub only when a real implementation or a fake at an owned boundary is impractical (for example, `HighLine.new` for interactive input).
+- Use WebMock for HTTP; keep Active Record queries and GoodJob state real when practical. For external non-HTTP boundaries, use a narrow Mocha stub only when a real implementation or a fake at an owned boundary is impractical (for example, `HighLine.new` for interactive input).
 - Complex stateful fakes should be plain Ruby objects/classes, not chains of Mocha expectations.
 - If removing the real implementation under a stub would not break the test, the stub covers too much.
 

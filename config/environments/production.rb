@@ -4,12 +4,6 @@ require "active_support/core_ext/integer/time"
 require "r3x/log"
 require "r3x/log/json_formatter"
 
-shutdown_timeout_seconds = Integer(ENV.fetch("SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS", 900))
-
-unless shutdown_timeout_seconds.positive?
-  raise ArgumentError, "SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS must be positive"
-end
-
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
 
@@ -72,10 +66,6 @@ Rails.application.configure do
   #
   # Skip DNS rebinding protection for the default health check endpoint.
   # config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
-
-  config.active_job.queue_adapter = :solid_queue
-  config.solid_queue.clear_finished_jobs_after = 2.weeks
-  config.solid_queue.shutdown_timeout = shutdown_timeout_seconds.seconds
 
   unless R3x::RuntimeProfile.headless?
     # Full error reports are disabled.
