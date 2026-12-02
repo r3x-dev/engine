@@ -5,50 +5,27 @@ module R3x
     module Entrypoint
       extend self
 
-      def jobs_boot_action(solid_queue_in_puma: nil)
-        enabled?(solid_queue_in_puma) ? :load : :load_and_schedule
+      def boot_server!
+        return unless R3x::Env.fetch_boolean("R3X_JOBS_IN_PUMA", true)
+
+        Boot.load_and_schedule!
       end
 
-      def boot_server!(solid_queue_in_puma: R3x::Env.fetch("SOLID_QUEUE_IN_PUMA") || true, boot: Boot)
-        return unless enabled?(solid_queue_in_puma)
-
-        boot.load_and_schedule!
+      def start_jobs!
+        Boot.load_and_schedule!
+        GoodJob::CLI.start(ARGV)
       end
 
-      def start_jobs!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        dispatch_boot!(jobs_boot_action(solid_queue_in_puma: env["SOLID_QUEUE_IN_PUMA"]), boot:)
-        cli.start(argv)
+      def start_jobs_worker!
+        Boot.load!
+        GoodJob.configuration.options[:cron] = {}
+        GoodJob::CLI.start(ARGV)
       end
 
-      def start_jobs_worker!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        env["SOLID_QUEUE_CONFIG"] = "config/queue.worker.yml"
-        env["SOLID_QUEUE_SKIP_RECURRING"] = "true"
-
-        boot.load!
-        cli.start(argv)
-      end
-
-      def start_jobs_scheduler!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        env["SOLID_QUEUE_CONFIG"] = "config/queue.scheduler.yml"
-        env["SOLID_QUEUE_SKIP_RECURRING"] = "false"
-
-        boot.load_and_schedule!
-        cli.start(argv)
-      end
-
-      private
-
-      def dispatch_boot!(action, boot:)
-        case action
-        when :load then boot.load!
-        when :load_and_schedule then boot.load_and_schedule!
-        else
-          raise ArgumentError, "Unsupported boot action: #{action}"
-        end
-      end
-
-      def enabled?(value)
-        R3x::Env.parse_boolean("SOLID_QUEUE_IN_PUMA", value, false)
+      def start_jobs_scheduler!
+        Boot.load_and_schedule!
+        # A scheduler enqueues cron jobs and leaves execution to the worker.
+        GoodJob::CLI.start([*ARGV, "--threads=0", "--max-cache=0", "--poll-interval=-1", "--subprocesses=0", "--queues=+"])
       end
     end
   end

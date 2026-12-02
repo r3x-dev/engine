@@ -7,7 +7,6 @@ module R3x
   module Workflow
     class StableTriggerTest < ActiveSupport::TestCase
       setup do
-        TestDbCleanup.clear_runtime_tables!
         @workflow = Workflows::StableTriggerWorkflow
         @original_triggers = @workflow._triggers
         @workflow::EVENTS.clear
@@ -16,15 +15,14 @@ module R3x
       teardown do
         @workflow._triggers = @original_triggers
         @workflow::EVENTS.clear
-        TestDbCleanup.clear_runtime_tables!
       end
 
       test "queued and resumed jobs survive schedule changes and trigger reordering" do
         Registry.stubs(:all).returns([@workflow])
         RecurringTasksConfig.schedule_all!
-        task = SolidQueue::RecurringTask.find_by!(class_name: @workflow.name)
+        task = RecurringTask.find_by!(class_name: @workflow.name)
         trigger_key = @workflow.triggers.first.unique_key
-        queued_payload = SolidQueue::Job.enqueue(@workflow.new(trigger_key)).arguments
+        queued_payload = GoodJob::Job.enqueue(@workflow.new(trigger_key)).serialized_params
         started = @workflow.new(trigger_key)
 
         assert_raises(ActiveJob::Continuation::Interrupt) { started.perform(trigger_key) }

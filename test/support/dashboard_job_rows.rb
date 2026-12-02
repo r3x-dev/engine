@@ -12,20 +12,30 @@ module DashboardJobRows
     ).serialize
   end
 
-  def create_job!(job_class_name:, arguments:, queue_name: "default", priority: nil, **attributes)
-    SolidQueue::Job.create!(
+  def create_job!(job_class_name:, arguments:, queue_name: "default", priority: nil, active_job_id: nil, **attributes)
+    payload = serialized_job_payload(job_class_name:, arguments:, queue_name:, priority:)
+    job_id = active_job_id || payload.fetch("job_id")
+    payload["job_id"] = job_id
+
+    GoodJob::Job.create!(
       {
+        id: job_id,
+        active_job_id: job_id,
         queue_name:,
-        class_name: job_class_name,
+        job_class: job_class_name,
         priority: priority || 0,
-        arguments: serialized_job_payload(
-          job_class_name:,
-          arguments:,
-          queue_name:,
-          priority:,
-        ),
+        serialized_params: payload,
       }.merge(attributes),
     )
+  end
+
+  def fail_job!(job_id:, error:, created_at: Time.current)
+    error = error.to_json if error.is_a?(Hash)
+    GoodJob::Job.find(job_id).update!(error:, finished_at: created_at)
+  end
+
+  def block_job!(job_id:, created_at: Time.current)
+    GoodJob::ConcurrencyClaim.create!(job_id:, key: "test-key", state: GoodJob::ConcurrencyClaim::WAITING, created_at:)
   end
 
   private
