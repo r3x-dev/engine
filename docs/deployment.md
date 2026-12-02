@@ -178,17 +178,20 @@ workflow in one transaction on the Solid Queue connection. Dashboard-admitted
 workflows must use the Solid Queue adapter with immediate enqueue. External
 effects performed by enqueue callbacks need their own idempotency guarantees.
 
-On the first deployment, pause dashboard submissions. Finish pending requests
-with the old workers and reconcile interrupted or failed requests eligible for
-replay against workflow history and worker logs. An empty receipt table cannot
-identify workflows enqueued before the migration. Apply the migration before
-starting the new workers and avoid overlapping old and new admission workers.
-Existing workflow continuations may run throughout the switch.
+On the first deployment, pause dashboard submissions and stop workers that can
+claim admission requests. An interrupted request can return to `ready`. Reconcile
+requests against workflow history and worker logs before resuming admission. Run
+an existing request only if the evidence confirms its workflow was never
+enqueued. Hold uncertain requests out of dispatch, even if they are `ready`.
+Finish eligible requests without a reserved workflow job ID using workers that
+support their request format. Apply the migration before starting the new
+workers and avoid overlapping old and new admission workers. Existing workflow
+continuations need no conversion.
 
 Keep receipts when pruning queue history. They have no expiry and must stay in
-the queue database if it moves. Before rolling workers back, pause admissions
-and reconcile requests again because the old workers ignore receipts. Retain the
-receipt table on rollback.
+the queue database if it moves. Use the same pause and reconciliation procedure
+before rolling workers back because the old workers ignore receipts. Retain the
+receipt table on rollback. A receipt proves admission even after the job is pruned.
 
 ### Dashboard Access
 

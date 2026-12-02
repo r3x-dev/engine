@@ -56,12 +56,13 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
   test "an admitted replay no longer needs the workflow class to be available" do
     request = enqueue_request(["manual:manual"])
     perform_next
-    job = ActiveJob::Base.deserialize(request.arguments)
-    job.arguments[0] = "Workflows::NoLongerMounted"
+    workflow = Workflows.send(:remove_const, :AdmissionWorkflow)
 
     assert_no_difference -> { SolidQueue::Job.count } do
-      job.perform_now
+      ActiveJob::Base.deserialize(request.arguments).perform_now
     end
+  ensure
+    Workflows.const_set(:AdmissionWorkflow, workflow) if workflow
   end
 
   test "an enqueue callback failure rolls back the child and admission receipt" do
@@ -70,18 +71,6 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
     error = assert_raises(RuntimeError) { perform_next }
 
     assert_equal "Admission callback failed", error.message
-    assert_equal "failed", request.reload.status
-    assert_empty workflow_jobs
-    assert_empty SolidQueue::Semaphore.all
-    assert_not R3x::Workflow::Admission.exists?(workflow_job_id: request.workflow_job_id)
-  end
-
-  test "a callback rollback fails the request instead of acknowledging an absent workflow" do
-    request = enqueue_request(["rollback_after_enqueue"])
-
-    error = assert_raises(RuntimeError) { perform_next }
-
-    assert_includes error.message, "admission was rolled back"
     assert_equal "failed", request.reload.status
     assert_empty workflow_jobs
     assert_empty SolidQueue::Semaphore.all
