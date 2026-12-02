@@ -12,18 +12,17 @@ class DashboardTest < ActionDispatch::IntegrationTest
     clear_tables
     clear_enqueued_jobs
     @trigger = "schedule:abc123".freeze
-    SolidQueue::RecurringTask.create!(
+    Dashboard::RecurringTask.create!(
       key: "workflow:test_workflow:#{@trigger}",
       schedule: "0 * * * *",
       class_name: WORKFLOW_JOB_CLASS_NAME,
       arguments: [@trigger],
       queue_name: "default",
-      static: false,
     )
     @job = DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME,
       arguments: [@trigger],
-      active_job_id: "aj-123",
+      active_job_id: "4595d6c0-81a5-5798-ac63-88e65a14ca2c",
       finished_at: 1.minute.ago,
       created_at: 10.minutes.ago,
       updated_at: 1.minute.ago,
@@ -112,11 +111,11 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "overview and history include older runs after many resumptions" do
+    resumed_job = DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], created_at: 1.minute.ago, finished_at: 1.second.ago,
+    )
     15.times do |index|
-      DashboardJobRows.create_job!(
-        job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], active_job_id: "resumed-overview",
-        created_at: (30 - index).seconds.ago, finished_at: (29 - index).seconds.ago
-      )
+      resumed_job.executions.create!(created_at: (30 - index).seconds.ago, finished_at: (29 - index).seconds.ago)
     end
 
     get "/"
@@ -203,7 +202,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       created_at: 5.minutes.ago,
       updated_at: 30.seconds.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom", created_at: 30.seconds.ago)
+    DashboardJobRows.fail_job!(job_id: failed_job.id, error: "boom", created_at: 30.seconds.ago)
 
     get "/"
 
@@ -218,18 +217,19 @@ class DashboardTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "root overview formats structured failure details instead of dumping raw hash text" do
+  test "root overview shows a GoodJob failure and its execution backtrace" do
     failed_job = DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME,
       arguments: [@trigger],
       created_at: 5.minutes.ago,
       updated_at: 30.seconds.ago,
     )
-    SolidQueue::FailedExecution.create!(
+    DashboardJobRows.fail_job!(
       job_id: failed_job.id,
-      error: '{"exception_class" => "HTTPX::HTTPError", "message" => "the server responded with status 403", "backtrace" => ["line one", "line two"]}',
+      error: "HTTPX::HTTPError: the server responded with status 403",
       created_at: 30.seconds.ago,
     )
+    failed_job.executions.create!(finished_at: 30.seconds.ago, error_backtrace: ["line one", "line two"])
 
     get "/"
 
@@ -288,7 +288,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       created_at: 5.minutes.ago,
       updated_at: 30.seconds.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom", created_at: 30.seconds.ago)
+    DashboardJobRows.fail_job!(job_id: failed_job.id, error: "boom", created_at: 30.seconds.ago)
 
     get "/workflows/test_workflow"
 
@@ -304,7 +304,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       created_at: 5.minutes.ago,
       updated_at: 30.seconds.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom", created_at: 30.seconds.ago)
+    DashboardJobRows.fail_job!(job_id: failed_job.id, error: "boom", created_at: 30.seconds.ago)
 
     get "/workflows"
 
@@ -372,7 +372,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
       running_job = DashboardJobRows.create_job!(
         job_class_name: WORKFLOW_JOB_CLASS_NAME,
         arguments: [@trigger],
-        active_job_id: "aj-running-#{index}",
         created_at: (index + 1).hours.ago,
         updated_at: (index + 1).hours.ago,
       )
@@ -410,7 +409,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       created_at: 5.minutes.ago,
       updated_at: 30.seconds.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom", created_at: 30.seconds.ago)
+    DashboardJobRows.fail_job!(job_id: failed_job.id, error: "boom", created_at: 30.seconds.ago)
 
     get "/workflow-runs", params: { workflow: "test_workflow", status: "failed" }
 
@@ -432,7 +431,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
         created_at: 5.minutes.ago,
         updated_at: 30.seconds.ago,
       )
-      SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom\nstack line 1\nstack line 2", created_at: 30.seconds.ago)
+      DashboardJobRows.fail_job!(job_id: failed_job.id, error: "boom\nstack line 1\nstack line 2", created_at: 30.seconds.ago)
 
       stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
         .to_return(status: 200, body: "")
@@ -458,7 +457,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       created_at: 5.minutes.ago,
       updated_at: 30.seconds.ago,
     )
-    SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: long_error, created_at: 30.seconds.ago)
+    DashboardJobRows.fail_job!(job_id: failed_job.id, error: long_error, created_at: 30.seconds.ago)
 
     get "/workflow-runs/#{failed_job.id}"
 
@@ -535,7 +534,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
     claim_job!(running_job)
 
     assert_no_difference -> { Dashboard::EnqueueRequest.count } do
-      [@job.id, running_job.id, 0].each do |id|
+      [@job.id, running_job.id, SecureRandom.uuid].each do |id|
         post "/workflow-runs/#{id}/rerun"
 
         assert_response :not_found
@@ -550,14 +549,14 @@ class DashboardTest < ActionDispatch::IntegrationTest
   test "rerun starts a new workflow through the worker with its original inputs" do
     workflow = Workflows::AdmissionWorkflow
     previous_adapter = workflow.queue_adapter
-    workflow.queue_adapter = :solid_queue
+    workflow.queue_adapter = :good_job
     original_input = ["manual:manual", { trigger_payload: { "partition" => "original", "date" => Date.new(2026, 4, 23) } }]
-    workflow_job_id = SecureRandom.uuid
-    original = DashboardJobRows.create_job!(job_class_name: workflow.name, arguments: original_input, queue_name: "replay", priority: 2,
-      active_job_id: workflow_job_id, created_at: 5.minutes.ago, finished_at: 4.minutes.ago)
-    failed = DashboardJobRows.create_job!(job_class_name: workflow.name, arguments: ["manual:retry"],
-      active_job_id: workflow_job_id, created_at: 3.minutes.ago)
-    SolidQueue::FailedExecution.create!(job_id: failed.id, error: "boom", created_at: 30.seconds.ago)
+    failed = DashboardJobRows.create_job!(job_class_name: workflow.name, arguments: original_input, queue_name: "replay", priority: 2,
+      created_at: 5.minutes.ago)
+    failed.executions.create!(job_class: workflow.name, queue_name: "replay", serialized_params: failed.serialized_params,
+      created_at: 4.minutes.ago, finished_at: 3.minutes.ago)
+    retry_params = failed.serialized_params.merge("arguments" => ["manual:retry"], "queue_name" => "retry", "priority" => 5, "resumptions" => 1)
+    failed.update!(serialized_params: retry_params, queue_name: "retry", priority: 5, error: "boom", finished_at: 30.seconds.ago)
 
     get "/workflow-runs/#{failed.id}"
 
@@ -571,19 +570,18 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
     assert_response :see_other
     assert_redirected_to "/workflows/admission_workflow/run-requests/#{request.id}"
-    assert_not_equal workflow_job_id, request.workflow_job_id
+    assert_not_equal failed.id, request.workflow_job_id
 
     follow_redirect!
 
     assert_includes response.body, "Waiting for worker"
-    ActiveJob::Base.execute(request.arguments)
+    GoodJob::Job.find(request.id).perform(lock_id: nil)
     new_run = request.workflow_run
 
-    assert_equal original_input, ActiveJob::Arguments.deserialize(new_run.arguments.fetch("arguments"))
+    assert_equal original_input, ActiveJob::Arguments.deserialize(new_run.serialized_params.fetch("arguments"))
     assert_equal "replay", new_run.queue_name
     assert_equal 2, new_run.priority
     assert_equal 0, new_run.resumptions
-    assert_predicate original.reload, :finished_at?
     assert_equal "failed", Dashboard::Run.find(failed.id).status
 
     get "/workflows/admission_workflow/run-requests/#{request.id}"
@@ -646,7 +644,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       running_job = DashboardJobRows.create_job!(
         job_class_name: WORKFLOW_JOB_CLASS_NAME,
         arguments: [@trigger],
-        active_job_id: "aj-running-empty",
+        active_job_id: "747dfd5c-f285-5981-ae99-a6771137ef67",
         created_at: 1.minute.ago,
         updated_at: 30.seconds.ago,
       )
@@ -668,7 +666,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       queued_job = DashboardJobRows.create_job!(
         job_class_name: WORKFLOW_JOB_CLASS_NAME,
         arguments: [@trigger],
-        active_job_id: "aj-queued",
+        active_job_id: "caf93501-0516-56d6-a5b8-cd5903dae519",
         created_at: 1.minute.ago,
         updated_at: 30.seconds.ago,
       )
@@ -695,7 +693,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       running_job = DashboardJobRows.create_job!(
         job_class_name: WORKFLOW_JOB_CLASS_NAME,
         arguments: [@trigger],
-        active_job_id: "aj-running",
+        active_job_id: "1c89662d-08c6-5361-ba13-fd57b9bb11c6",
         created_at: 1.minute.ago,
         updated_at: 30.seconds.ago,
       )
@@ -706,7 +704,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
           status: 200,
           body: {
             "_time" => "2026-04-15T12:00:01Z",
-            "_msg"  => MultiJSON.generate("level" => "info", "message" => "[r3x.run_active_job_id=aj-running] Still working"),
+            "_msg"  => MultiJSON.generate("level" => "info", "message" => "[r3x.run_active_job_id=1c89662d-08c6-5361-ba13-fd57b9bb11c6] Still working"),
           }.to_json + "\n",
         )
 
@@ -733,28 +731,14 @@ class DashboardTest < ActionDispatch::IntegrationTest
         job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: [@trigger],
-          active_job_id: "aj-#{status}",
           concurrency_key: "test-key",
           created_at: 1.minute.ago,
           scheduled_at: 1.hour.from_now,
         )
-        SolidQueue::ReadyExecution.where(job_id: job.id).delete_all
 
-        if status == "blocked"
-          SolidQueue::ScheduledExecution.where(job_id: job.id).delete_all
-          SolidQueue::BlockedExecution.create!(
-            job_id: job.id,
-            queue_name: job.queue_name,
-            priority: job.priority,
-            concurrency_key: "test-key",
-            expires_at: 1.hour.from_now,
-          )
-        else
-          job.update!(arguments: job.arguments.merge("resumptions" => 1)) if status == "sleeping"
-          SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: job.id).update!(
-            queue_name: job.queue_name, priority: job.priority, scheduled_at: job.scheduled_at,
-          )
-        end
+        DashboardJobRows.block_job!(job_id: job.id) if status == "blocked"
+        job.update!(serialized_params: job.serialized_params.merge("resumptions" => 1)) if status == "sleeping"
+
         get "/workflow-runs/#{job.id}/logs"
 
         assert_response :success
@@ -784,7 +768,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       running_job = DashboardJobRows.create_job!(
         job_class_name: WORKFLOW_JOB_CLASS_NAME,
         arguments: [@trigger],
-        active_job_id: "aj-running-panel",
+        active_job_id: "a8a515cd-097c-429a-a683-b02d2821ff42",
         created_at: 1.minute.ago,
         updated_at: 30.seconds.ago,
       )
@@ -795,7 +779,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
           status: 200,
           body: {
             "_time" => "2026-04-15T12:00:02Z",
-            "_msg"  => MultiJSON.generate("level" => "info", "message" => "[r3x.run_active_job_id=aj-running-panel] Fresh line"),
+            "_msg"  => MultiJSON.generate("level" => "info", "message" => "[r3x.run_active_job_id=a8a515cd-097c-429a-a683-b02d2821ff42] Fresh line"),
           }.to_json + "\n",
         )
 
@@ -876,11 +860,11 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "workflow detail can queue and display a run request from recurring task" do
-    assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
+    assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
       post "/workflows/test_workflow/runs"
     end
 
-    job = SolidQueue::Job.order(:id).last
+    job = GoodJob::Job.where(job_class: R3x::Workflow::EnqueueJob.name).sole
 
     assert_redirected_to "/workflows/test_workflow/run-requests/#{job.id}"
     assert_equal [], Dashboard::EnqueueRequest.find(job.id).workflow_arguments.second
@@ -894,7 +878,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
   test "run now redirects to the saved request when immediate lookup is unavailable" do
     Dashboard::EnqueueRequest.stubs(:find).raises(ActiveRecord::ConnectionNotEstablished, "request lookup unavailable")
-    requests = SolidQueue::Job.where(class_name: R3x::Workflow::EnqueueJob.name)
+    requests = GoodJob::Job.where(job_class: R3x::Workflow::EnqueueJob.name)
 
     assert_difference -> { requests.count }, 1 do
       post "/workflows/test_workflow/runs"
@@ -925,7 +909,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
   test "run request follows only its reserved workflow even before admission finishes" do
     request = Dashboard::EnqueueRequest.find(enqueue_request)
     target = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: request.workflow_job_id, finished_at: Time.current)
-    DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: "another-run")
+    DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: "04410f19-12a8-58ef-9b53-a78d1db70a14")
 
     get "/workflows/test_workflow/run-requests/#{request.id}.json"
 
@@ -951,8 +935,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
   test "failed run requests show their error without claiming the workflow succeeded" do
     request_id = enqueue_request
-    SolidQueue::ReadyExecution.where(job_id: request_id).delete_all
-    SolidQueue::FailedExecution.create!(job_id: request_id, error: { "exception_class" => "NameError", "message" => "Workflow is not loaded" })
+    DashboardJobRows.fail_job!(job_id: request_id, error: { "exception_class" => "NameError", "message" => "Workflow is not loaded" })
 
     get "/workflows/test_workflow/run-requests/#{request_id}"
 
@@ -964,7 +947,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
   test "a finished request whose run was removed does not wait forever or choose another run" do
     request = Dashboard::EnqueueRequest.find(enqueue_request)
-    SolidQueue::ReadyExecution.where(job_id: request.id).delete_all
     request.update!(finished_at: Time.current)
 
     get "/workflows/test_workflow/run-requests/#{request.id}"
@@ -1008,10 +990,8 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
   test "workflow detail displays failed admission errors and distinguishes admitted requests from run results" do
     failed_request_id = enqueue_request
-    SolidQueue::ReadyExecution.where(job_id: failed_request_id).delete_all
-    SolidQueue::FailedExecution.create!(job_id: failed_request_id, error: { "exception_class" => "NameError", "message" => "Workflow is not loaded" })
+    DashboardJobRows.fail_job!(job_id: failed_request_id, error: { "exception_class" => "NameError", "message" => "Workflow is not loaded" })
     admitted_request = Dashboard::EnqueueRequest.find(enqueue_request)
-    SolidQueue::ReadyExecution.where(job_id: admitted_request.id).delete_all
     admitted_request.update!(finished_at: Time.current)
 
     get "/workflows/test_workflow"
@@ -1032,9 +1012,9 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "workflow detail run now shows a safe message when enqueue fails" do
-    SolidQueue::Job.stubs(:enqueue).raises(SolidQueue::Job::EnqueueError, "queue storage unavailable")
+    GoodJob::Job.stubs(:enqueue).raises(ActiveRecord::StatementInvalid, "queue storage unavailable")
 
-    assert_no_difference -> { SolidQueue::Job.count } do
+    assert_no_difference -> { GoodJob::Job.count } do
       post "/workflows/test_workflow/runs"
     end
 
@@ -1054,29 +1034,18 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   def claim_job!(job)
-    process = SolidQueue::Process.create!(
-      kind: "Worker",
-      last_heartbeat_at: Time.current,
-      pid: Process.pid,
-      hostname: "test",
-      metadata: "{}",
-      name: "test-worker-#{job.id}",
-      created_at: Time.current,
-    )
-
-    SolidQueue::ClaimedExecution.create!(job_id: job.id, process_id: process.id, created_at: 30.seconds.ago)
+    job.update!(performed_at: 30.seconds.ago)
   end
 
   def create_dashboard_workflow(workflow_key:, trigger_key:, run_status: nil, recorded_at: nil)
     job_class_name = DashboardTestWorkflows.ensure_class(workflow_key.camelize)
 
-    SolidQueue::RecurringTask.create!(
+    Dashboard::RecurringTask.create!(
       key: "workflow:#{workflow_key}:#{trigger_key}",
       schedule: "0 * * * *",
       class_name: job_class_name,
       arguments: [trigger_key],
       queue_name: "default",
-      static: false,
     )
 
     return if run_status.blank?
@@ -1091,7 +1060,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
     return job unless run_status == "failed"
 
-    SolidQueue::FailedExecution.create!(job_id: job.id, error: "#{workflow_key} failed", created_at: recorded_at)
+    DashboardJobRows.fail_job!(job_id: job.id, error: "#{workflow_key} failed", created_at: recorded_at)
     job
   end
 end

@@ -3,7 +3,7 @@
 module Dashboard
   class EnqueueRequest < Run
     scope :for_workflow, ->(class_names) do
-      where(class_name: R3x::Workflow::EnqueueJob.name).where(Arel.sql("arguments::jsonb -> 'arguments' ->> 0").in(class_names))
+      where(job_class: R3x::Workflow::EnqueueJob.name).where(Arel.sql("serialized_params -> 'arguments' ->> 0").in(class_names))
     end
 
     def workflow_job_id
@@ -11,7 +11,7 @@ module Dashboard
     end
 
     def workflow_run
-      Dashboard::Run.where(class_name: workflow_arguments.first, active_job_id: workflow_job_id).order(:id).first
+      Dashboard::Run.where(job_class: workflow_arguments.first, active_job_id: workflow_job_id).first
     end
   end
 end

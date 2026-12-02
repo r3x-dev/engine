@@ -14,7 +14,7 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
   test "web enqueue persists an admission request without resolving the workflow class" do
     request_id = nil
 
-    assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
+    assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
       request_id = Dashboard::DirectWorkflowEnqueuer.enqueue!(
         class_name: "Workflows::NotMounted",
         arguments: ["scheduled", { "trigger_payload" => { "id" => "42" }, "_aj_symbol_keys" => ["trigger_payload"] }],
@@ -28,7 +28,7 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
     assert_equal "critical", request.queue_name
     assert_equal 7, request.priority
     assert_equal ["scheduled", { trigger_payload: { "id" => "42" } }], request.workflow_arguments.second
-    assert_empty SolidQueue::Job.where(class_name: "Workflows::NotMounted")
+    assert_empty GoodJob::Job.where(job_class: "Workflows::NotMounted")
   end
 
   test "request query filters targets before its history limit and excludes ordinary jobs" do

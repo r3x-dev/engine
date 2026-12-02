@@ -16,8 +16,12 @@ module Dashboard
     end
 
     def enqueue!
-      SolidQueue::Job.enqueue(request_job).id
-    rescue ActiveJob::SerializationError, ActiveRecord::ActiveRecordError, SolidQueue::Job::EnqueueError => e
+      job = request_job
+      job.enqueue
+      return job.provider_job_id if job.successfully_enqueued? && job.provider_job_id
+
+      raise(job.enqueue_error || ActiveJob::EnqueueError.new("Run request enqueue was aborted"))
+    rescue ActiveJob::EnqueueError, ActiveJob::SerializationError, ActiveRecord::ActiveRecordError => e
       logger.error(
         "Dashboard direct enqueue failed class_name=#{class_name} " \
         "queue=#{queue_name.presence || 'default'} priority=#{priority.inspect} " \
@@ -33,7 +37,7 @@ module Dashboard
 
     # Deliberately bypasses constantizing workflow classes. Web pods can enqueue
     # workflow runs from persisted runtime data without loading workflow packs;
-    # jobs pods resolve and execute the real class when Solid Queue performs it.
+    # jobs pods resolve and execute the real class when GoodJob performs it.
     def request_job
       job = R3x::Workflow::EnqueueJob.new(
         class_name, Dashboard::Run.normalize_arguments(arguments),

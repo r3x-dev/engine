@@ -6,6 +6,8 @@ module R3x
     # Workers enqueue the real workflow class to apply its callbacks and concurrency
     # limits; a placeholder class with the same name would bypass those settings.
     class EnqueueJob < ApplicationJob
+      self.queue_adapter = :good_job
+
       def perform(class_name, arguments, workflow_job_id:, queue_name:, priority:)
         workflow_class = class_name.constantize
         unless workflow_class < R3x::Workflow::Base

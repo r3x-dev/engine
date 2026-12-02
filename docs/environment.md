@@ -27,15 +27,12 @@ or whitespace-only flag uses its default. Any other value raises an error when r
 | --- | --- | --- | --- | --- |
 | `R3X_DATABASE_URL` | Required in production | `config/database.yml` | PostgreSQL primary database URL. | `R3X_DATABASE_URL=postgresql://<user>:<password>@db.example/r3x` |
 | `R3X_TEST_DATABASE_URL` | Optional test override | `config/database.yml`, CI | PostgreSQL URL for a dedicated test database. Defaults to `r3x_test` on the Compose service. | `R3X_TEST_DATABASE_URL=postgresql://r3x:<password>@127.0.0.1:5432/r3x_test` |
-| `JOB_THREADS` | Optional | Solid Queue config, database pool sizing | Worker thread count. Defaults to `3` in queue configs. | `JOB_THREADS=3` |
-| `JOB_CONCURRENCY` | Optional | Solid Queue config | Worker process count in `fork` mode. Defaults to `1`. | `JOB_CONCURRENCY=1` |
-| `SOLID_QUEUE_SUPERVISOR_MODE` | Optional | `bin/jobs`, `bin/jobs-worker`, `bin/jobs-scheduler` | Defaults to `fork`. Use `async` to run queue components as threads in the supervisor process. | `SOLID_QUEUE_SUPERVISOR_MODE=async` |
-| `SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS` | Optional | Production config | Solid Queue graceful shutdown timeout. Defaults to `900`. | `SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS=900` |
-| `SOLID_QUEUE_IN_PUMA` | Command-owned | `bin/web`, Puma, workflow entrypoint | Plain Puma defaults to combined web, Solid Queue, and workflow loading. `bin/web` sets this to `false` for the explicit web-only role; deployment charts should select the command instead of setting this directly. | `SOLID_QUEUE_IN_PUMA=false` |
+| `JOB_THREADS` | Optional | GoodJob and database pool | Execution threads per worker. Defaults to `3`. | `JOB_THREADS=3` |
+| `JOB_CONCURRENCY` | Optional | Standalone worker | Execution processes per worker pod. Defaults to `1`. | `JOB_CONCURRENCY=2` |
+| `GOOD_JOB_SHUTDOWN_TIMEOUT` | Optional | GoodJob | Graceful shutdown timeout in seconds. Defaults to `900`. | `GOOD_JOB_SHUTDOWN_TIMEOUT=900` |
+| `R3X_JOBS_IN_PUMA` | Command-owned | Puma and workflow entrypoint | Plain Puma loads the catalog and runs GoodJob. `bin/web` sets this flag to `false`. | `R3X_JOBS_IN_PUMA=false` |
 
-Select `bin/jobs-worker` or `bin/jobs-scheduler` in the deployment. Both commands override inherited
-`SOLID_QUEUE_CONFIG` with their role's queue file and set `SOLID_QUEUE_SKIP_RECURRING` to `true`
-for the worker and `false` for the scheduler. Use `bin/jobs` for a custom Solid Queue configuration.
+Select the worker or scheduler role through its entrypoint. Use `bin/jobs` for combined execution and scheduling.
 
 ## Workflow Runtime
 

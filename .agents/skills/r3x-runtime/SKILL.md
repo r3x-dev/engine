@@ -11,9 +11,9 @@ Before changing process entrypoints or profiles, also read [workflow loading and
 
 - `bin/jobs-worker` and `bin/jobs-scheduler` set `R3X_RUNTIME_PROFILE=jobs`; this headless profile skips routes/web gems/helpers and ignores `lib/r3x/workflow/cli.rb`.
 - `bin/workflow` (and the `Dockerfile` `test` target) sets `R3X_RUNTIME_PROFILE=workflow_cli`; it is headless but keeps `lib/r3x/workflow/cli.rb`.
-- `bin/web` is the explicit web-only entrypoint. It disables Solid Queue in Puma and does not load workflow packs.
+- `bin/web` is the explicit web-only entrypoint. It disables GoodJob in Puma and does not load workflow packs.
 - These profiles are command-owned internals, not deployment knobs.
-- Prefer separate web, worker, and scheduler processes in production. Plain `bin/rails server` defaults to the combined process, which loads workflow packs and owns Solid Queue scheduling. Use `bin/web` for an explicit web-only process; do not run a separate jobs scheduler with the combined process.
+- Prefer separate web, worker, and scheduler processes in production. Plain `bin/rails server` defaults to the combined process, which loads workflow packs and owns GoodJob scheduling. Use `bin/web` for an explicit web-only process; do not run a separate jobs scheduler with the combined process.
 
 ## Database and SQL
 

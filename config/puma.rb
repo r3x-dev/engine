@@ -32,7 +32,7 @@ require_relative "../lib/r3x/env"
 threads_count = ENV.fetch("RAILS_MAX_THREADS", 3)
 threads threads_count, threads_count
 
-solid_queue_in_puma = R3x::Env.fetch_boolean("SOLID_QUEUE_IN_PUMA", true)
+jobs_in_puma = R3x::Env.fetch_boolean("R3X_JOBS_IN_PUMA", true)
 
 # Specifies the `port` that Puma will listen on to receive requests; default is 3000.
 port ENV.fetch("PORT", 3000)
@@ -40,8 +40,22 @@ port ENV.fetch("PORT", 3000)
 # Allow puma to be restarted by `bin/rails restart` command.
 plugin :tmp_restart
 
-# Run the Solid Queue supervisor inside Puma unless this is an explicit web-only process.
-plugin :solid_queue if solid_queue_in_puma
+# Start GoodJob after the app configures recurring jobs and after any fork.
+if jobs_in_puma
+  cluster do
+    preload_app!
+    before_worker_boot { GoodJob.capsule.start }
+    before_worker_shutdown { GoodJob.capsule.shutdown }
+  end
+
+  single do
+    after_booted { GoodJob.capsule.start }
+    # Puma may invoke these callbacks from a signal trap.
+    shutdown_jobs = -> { Thread.new { GoodJob.capsule.shutdown }.value } # rubocop:disable ThreadSafety/NewThread
+    after_stopped(&shutdown_jobs)
+    before_restart(&shutdown_jobs)
+  end
+end
 
 # Specify the PID file. Defaults to tmp/pids/server.pid in development.
 # In other environments, only set the PID file if requested.

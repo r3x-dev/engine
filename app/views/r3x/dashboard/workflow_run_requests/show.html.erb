@@ -1,5 +1,6 @@
 <% content_for :title, @workflow.fetch(:title) %>
 <% waiting = %w[finished failed].exclude?(@request.status) %>
+<% failure = @request.failure_details %>
 
 <nav class="breadcrumbs" aria-label="Breadcrumb">
   <%= link_to "Overview", root_path %>
@@ -26,10 +27,10 @@
       <p class="meta" role="status" data-r3x-run-tracking-message>Updates automatically.</p>
     </div>
     <noscript><p>Refresh this page to check whether your run has started.</p></noscript>
-  <% elsif @request.failed_execution %>
+  <% elsif failure %>
     <h3 class="section-title">Run request failed</h3>
     <div class="failure-summary">
-      <strong><%= dashboard_error_summary(@request.failed_execution.error) %></strong>
+      <strong><%= dashboard_error_summary(failure) %></strong>
     </div>
     <p>Startup could not be confirmed. Check workflow history and worker logs before trying again.</p>
   <% else %>
@@ -39,8 +40,8 @@
   <details class="technical-details">
     <summary>Request details</summary>
     <p>Request <code><%= @request.id %></code> · <%= dashboard_timestamp(@request.created_at) %></p>
-    <% if @request.failed_execution %>
-      <pre class="error-block"><%= dashboard_error_body(@request.failed_execution.error) %></pre>
+    <% if failure %>
+      <pre class="error-block"><%= dashboard_error_body(failure) %></pre>
     <% end %>
   </details>
 </section>
