@@ -43,12 +43,13 @@
       pinDigests: true,
     },
     {
-      description: 'Auto-merge DHI Ruby image digest updates when tests pass',
+      description: 'Auto-merge DHI Ruby and Distroless Node image digest updates when checks pass',
       matchDatasources: [
         'docker',
       ],
       matchPackageNames: [
         'dhi.io/ruby',
+        'gcr.io/distroless/nodejs*',
       ],
       matchUpdateTypes: [
         'digest',
@@ -112,7 +113,7 @@
       ],
     },
     {
-      description: 'Auto-merge patch and minor updates, including Ruby, when tests pass',
+      description: 'Auto-merge patch and minor updates when tests pass',
       matchUpdateTypes: [
         'patch',
         'minor',
