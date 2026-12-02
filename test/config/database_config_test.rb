@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "erb"
-require "yaml"
 
 class DatabaseConfigTest < ActiveSupport::TestCase
   test "uses enough connections for Solid Queue worker threads" do
-    with_env("RAILS_MAX_THREADS" => "1", "JOB_THREADS" => "1") do
+    Rails.stubs(:env).returns(ActiveSupport::EnvironmentInquirer.new("production"))
+
+    with_env("RAILS_MAX_THREADS" => "1", "JOB_THREADS" => "1", "R3X_DATABASE_URL" => "postgres://localhost/r3x") do
       production = database_config.fetch("production")
 
       assert_equal 3, production.fetch("primary").fetch("max_connections")
@@ -21,13 +21,15 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     end
   end
 
-  test "uses SQLite for tests by default" do
+  test "uses separate PostgreSQL databases for development and tests by default" do
     with_env("R3X_TEST_DATABASE_URL" => nil) do
-      test_database = database_config.fetch("test").fetch("primary")
+      databases = ActiveRecord::DatabaseConfigurations.new(database_config)
+      development = databases.configs_for(env_name: "development", name: "primary")
+      test = databases.configs_for(env_name: "test", name: "primary")
 
-      assert_equal "sqlite3", test_database.fetch("adapter")
-      assert_equal "storage/test.sqlite3", test_database.fetch("database")
-      assert_not test_database.key?("url")
+      assert_equal "postgresql", development.adapter
+      assert_equal "postgresql", test.adapter
+      assert_not_equal development.database, test.database
     end
   end
 
@@ -35,28 +37,38 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     url = "postgresql://r3x:secret@127.0.0.1:5432/r3x_test"
 
     with_env("R3X_TEST_DATABASE_URL" => url) do
-      test_database = database_config.fetch("test").fetch("primary")
+      databases = ActiveRecord::DatabaseConfigurations.new(database_config)
+      test_database = databases.configs_for(env_name: "test", name: "primary")
 
-      assert_equal url, test_database.fetch("url")
-      assert_not test_database.key?("adapter")
-      assert_not test_database.key?("database")
+      assert_equal url, test_database.url
     end
   end
 
-  test "uses the default SQLite production path when the override is blank" do
-    with_env("R3X_DATABASE_URL" => nil, "R3X_DATABASE_PATH" => " ") do
-      production = database_config.fetch("production").fetch("primary")
+  test "requires an explicit production database URL" do
+    Rails.stubs(:env).returns(ActiveSupport::EnvironmentInquirer.new("production"))
 
-      assert_equal "storage/production.sqlite3", production.fetch("database")
+    with_env("R3X_DATABASE_URL" => " ", "DATABASE_URL" => "postgresql://localhost/r3x") do
+      error = assert_raises(ArgumentError) { database_config }
+
+      assert_includes error.message, "Missing R3X_DATABASE_URL"
+    end
+  end
+
+  test "rejects a production database URL for another adapter" do
+    Rails.stubs(:env).returns(ActiveSupport::EnvironmentInquirer.new("production"))
+
+    ["sqlite3:storage/production.sqlite3", "postgresql://localhost/r3x?adapter=sqlite3"].each do |url|
+      with_env("R3X_DATABASE_URL" => url) do
+        error = assert_raises(ArgumentError) { database_config }
+
+        assert_includes error.message, "R3X_DATABASE_URL must be a PostgreSQL URL"
+      end
     end
   end
 
   private
 
   def database_config
-    YAML.safe_load(
-      ERB.new(Rails.root.join("config/database.yml").read).result,
-      aliases: true,
-    )
+    Rails.application.config.database_configuration
   end
 end

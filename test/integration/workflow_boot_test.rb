@@ -4,27 +4,22 @@ require "test_helper"
 require "fileutils"
 require "shellwords"
 require "securerandom"
-require "tmpdir"
 
 class WorkflowBootTest < ActiveSupport::TestCase
   test "production web profile renders the dashboard" do
     # Rails test helpers load flash support, so render in a fresh process.
     script = <<~'RUBY'
-      load Rails.root.join("db/schema.rb")
       response = Rack::MockRequest.new(Rails.application).get("/")
       abort "Expected GET / to return 200, got #{response.status}" unless response.status == 200
     RUBY
 
-    Dir.mktmpdir do |dir|
-      output = run_command("bin/rails runner #{Shellwords.escape(script)} 2>&1", env: {
-        "RAILS_ENV"               => "production",
-        "R3X_RUNTIME_PROFILE"     => "web",
-        "R3X_SKIP_VAULT_ENV_LOAD" => "true",
-        "R3X_DATABASE_URL"        => "sqlite3:#{dir}/dashboard.sqlite3",
-      })
+    output = run_command("bin/rails runner #{Shellwords.escape(script)} 2>&1", env: {
+      "RAILS_ENV"               => "production",
+      "R3X_RUNTIME_PROFILE"     => "web",
+      "R3X_SKIP_VAULT_ENV_LOAD" => "true",
+    })
 
-      assert_predicate $?, :success?, output
-    end
+    assert_predicate $?, :success?, output
   end
 
   test "server hook does not load workflows when Puma is web-only" do
@@ -202,7 +197,10 @@ class WorkflowBootTest < ActiveSupport::TestCase
 
   def run_command(command, env: {}, inject_production_secret: true)
     env = if inject_production_secret && env["RAILS_ENV"] == "production"
-      { "SECRET_KEY_BASE" => "workflow-boot-test-secret" }.merge(env.compact)
+      {
+        "SECRET_KEY_BASE"  => "workflow-boot-test-secret",
+        "R3X_DATABASE_URL" => ActiveRecord::Base.connection_db_config.url,
+      }.merge(env.compact)
     else
       env.compact
     end

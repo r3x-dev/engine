@@ -2,9 +2,9 @@
 # check=error=true
 
 # Production is the default target; --target test includes workflow test dependencies.
-# Build and run a web-only instance (set SECRET_KEY_BASE in the host environment):
+# Build and run a web-only instance (set SECRET_KEY_BASE and R3X_DATABASE_URL):
 # docker build -t main .
-# docker run --rm -p 3000:3000 --env SECRET_KEY_BASE --name main main ./bin/web
+# docker run --rm -p 3000:3000 --env SECRET_KEY_BASE --env R3X_DATABASE_URL --name main main ./bin/web
 
 # Keep both base digests aligned with this version; the Renovate Ruby workflow updates them.
 # renovate: datasource=docker depName=docker.io/library/ruby versioning=docker
@@ -15,13 +15,9 @@ FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:2c2f82888e7ece5bf24e08f896fe0
 # Rails app lives here
 WORKDIR /rails
 
-# Install packages needed to build gems
-# DHI dev supplies build tools and headers; pkg-config is needed by native gems.
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    rm -f /etc/apt/apt.conf.d/docker-clean && \
-    apt-get update -qq && \
-    apt-get install --no-install-recommends -y pkg-config
+# DHI dev supplies the build tools and headers needed by native gems.
+# Keep APT downloads in the cache mounts when building development tooling.
+RUN rm -f /etc/apt/apt.conf.d/docker-clean
 
 # Set production environment variables.
 ENV RAILS_ENV="production" \

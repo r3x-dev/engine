@@ -25,13 +25,6 @@ ci:
   ./dockerized.sh bin/ci
   just test-javascript
 
-test-postgres:
-  #!/usr/bin/env bash
-  set -euo pipefail
-  trap './dockerized.sh compose --profile postgres rm --stop --force postgres' EXIT
-  ./dockerized.sh compose --profile postgres up --no-build --pull never -d --wait postgres
-  ./dockerized.sh env R3X_TEST_DATABASE_URL="postgresql://r3x:r3x@postgres:5432/r3x_test" bin/rails db:test:prepare test
-
 vault_check:
   ./dockerized.sh env R3X_SKIP_VAULT_ENV_LOAD=true bin/rails runner 'puts MultiJSON.generate(R3x::Client::HashiCorpVault.diagnose, pretty: true)'
 

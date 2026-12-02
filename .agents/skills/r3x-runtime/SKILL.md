@@ -1,6 +1,6 @@
 ---
 name: r3x-runtime
-description: Modify R3x process entrypoints, runtime profiles, raw SQL or SQLite/PostgreSQL adapters, Compose/CI PostgreSQL services, or Dockerfile Ruby versions and DHI digests. Do not use for workflow pack authoring.
+description: Modify R3x process entrypoints, runtime profiles, raw SQL, Compose/CI PostgreSQL services, or Dockerfile Ruby versions and DHI digests. Do not use for workflow pack authoring.
 ---
 
 # R3x Runtime
@@ -17,10 +17,9 @@ Before changing process entrypoints or profiles, also read [workflow loading and
 
 ## Database and SQL
 
-- Raw SQL must support both SQLite and PostgreSQL unless explicitly adapter-branched.
-- Do not write DB-specific SQL strings directly without an adapter branch and a clear unsupported-adapter error.
+- PostgreSQL is the only supported adapter. Use PostgreSQL SQL directly.
 - Prefer DB-side filtering, deduplication, ranking, aggregation, and `UNION` over loading many rows and shaping them in Ruby.
-- Tests use SQLite by default. Set `R3X_TEST_DATABASE_URL` to exercise PostgreSQL; `just test-postgres` provides the local acceptance path, and CI runs both adapters.
+- Run the standard PostgreSQL suite with `just tests`. Development and tests use separate databases on the same Compose service. Keep test URL overrides pointed at a dedicated test database.
 - Keep the Compose and CI test services on PostgreSQL 18 with the same image digest. Treat a PostgreSQL major upgrade as a separate decision.
 
 ## Ruby Version Updates

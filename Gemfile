@@ -4,9 +4,7 @@ source "https://rubygems.org"
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
 gem "rails", "~> 8.1.2"
-# Use sqlite3 as the database for Active Record
-gem "sqlite3", ">= 2.1"
-# Use PostgreSQL as an alternative database adapter
+# Use PostgreSQL as the database for Active Record
 gem "pg", "~> 1.1"
 
 # HTTP client

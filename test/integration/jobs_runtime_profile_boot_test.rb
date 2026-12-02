@@ -46,6 +46,7 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
   def run_command(script)
     env = {
       "RAILS_ENV"               => "production",
+      "R3X_DATABASE_URL"        => ActiveRecord::Base.connection_db_config.url,
       "R3X_RUNTIME_PROFILE"     => "jobs",
       "R3X_SKIP_VAULT_ENV_LOAD" => "true",
       "R3X_WORKFLOW_PATHS"      => Rails.root.join("test/fixtures/workflows").to_s,

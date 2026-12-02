@@ -2,6 +2,7 @@
 
 require_relative "boot"
 require_relative "runtime_profile"
+require_relative "../lib/r3x/env" # Database tasks render database.yml before autoloading is configured.
 
 require "rails"
 require "active_model/railtie"

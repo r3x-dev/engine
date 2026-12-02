@@ -21,8 +21,7 @@ module ActiveSupport
     include TestEnvHelpers
 
     # Add more helper methods to be used by all tests here...
-    # The suite stays serial on purpose: SQLite plus shared Solid Queue tables
-    # produce more lock contention and hangs than speedup under Minitest processes.
+    # The suite stays serial on purpose because tests share Solid Queue tables.
 
     def capture_logged_output
       io = StringIO.new

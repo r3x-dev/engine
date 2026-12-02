@@ -51,7 +51,7 @@ Before starting or editing work in any area below, read the matching skill first
 | Engine Ruby/Rails code (`app/`, `lib/`, `bin/`), Zeitwerk, logging, validators, Thor CLIs, `R3x::GemLoader`, outbound HTTP (`httpx`), or JSON/JSON Schema (`json_schemer`) | [Ruby and Rails](.agents/skills/r3x-ruby/SKILL.md) |
 | Engine tests, fixtures, Mocha/WebMock stubs, RuboCop cops, or linting contracts | [Testing and linting](.agents/skills/r3x-testing/SKILL.md) |
 | Dashboard UI, run history, activity counts, logs, or workflow admission | [R3x dashboard](.agents/skills/r3x-dashboard/SKILL.md) |
-| Process entrypoints, runtime profiles, raw SQL or SQLite/PostgreSQL adapters, PostgreSQL test services, or Dockerfile/Ruby version updates | [R3x runtime](.agents/skills/r3x-runtime/SKILL.md) |
+| Process entrypoints, runtime profiles, raw SQL, PostgreSQL services, or Dockerfile/Ruby version updates | [R3x runtime](.agents/skills/r3x-runtime/SKILL.md) |
 | Structured schema/model/caller queries across Rails files with `rails-ai-context` or editing `.rails-ai-context.yml` (prefer `rg` for simple text searches) | [Rails code context](.agents/skills/r3x-rails-context/SKILL.md) |
 
 Early-gate reminders (full rules live in the skills above):
@@ -64,7 +64,7 @@ Early-gate reminders (full rules live in the skills above):
 - Workflows subclass `R3x::Workflow::Base`, declare triggers through the DSL, and implement `#run`.
 - Workflow classes are real `ApplicationJob`s so workflow code can use `ActiveJob::Continuable` and `step` on the actual job instance.
 - Solid Queue is the Active Job backend. App, queue, and cache tables currently share the primary Active Record connection in development and production; queue inserts can participate in app transactions. Revisit transactional assumptions if Solid Queue/Cache moves to another DB or backend.
-- Production DB config is env-driven: prefer `R3X_DATABASE_URL`, fall back to `R3X_DATABASE_PATH`.
+- PostgreSQL is the database in every environment. Production requires `R3X_DATABASE_URL`.
 - Secrets are ENV-only. Do not rely on Rails encrypted credentials or `RAILS_MASTER_KEY`; provide `SECRET_KEY_BASE` and integration secrets through env/Vault.
 - Vault env bootstrap supports `R3X_VAULT_TOKEN` or Kubernetes auth via `R3X_VAULT_AUTH_METHOD=kubernetes` and `R3X_VAULT_KUBERNETES_ROLE`. Invalid configured Vault auth should fail fast at boot.
 

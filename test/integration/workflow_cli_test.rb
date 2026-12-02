@@ -75,6 +75,7 @@ class WorkflowCliTest < ActiveSupport::TestCase
       "list",
       env: {
         "RAILS_ENV"               => "production",
+        "R3X_DATABASE_URL"        => ActiveRecord::Base.connection_db_config.url,
         "R3X_SKIP_VAULT_ENV_LOAD" => "true",
         "SECRET_KEY_BASE"         => "workflow-cli-production-smoke-secret",
       },

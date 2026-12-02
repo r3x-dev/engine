@@ -36,6 +36,7 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
     12.times do
       Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: "Workflows::Unrelated", arguments: [], queue_name: "default", priority: 0)
     end
+    DashboardJobRows.create_job!(job_class_name: "OrdinaryJob", arguments: ["Workflows::NotMounted"])
 
     matching = Dashboard::EnqueueRequest.for_workflow(["Workflows::NotMounted"]).order(id: :desc).limit(10)
 

@@ -115,6 +115,7 @@ jobs:
       !startsWith(github.head_ref, 'renovate/') ||
       startsWith(github.head_ref, 'renovate/docker.io-library-ruby-')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     # services:
     #  redis:
@@ -122,6 +123,20 @@ jobs:
     #    ports:
     #      - 6379:6379
     #    options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    services: &postgres_service
+      postgres:
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_DB: r3x_test
+          POSTGRES_PASSWORD: r3x
+          POSTGRES_USER: r3x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U r3x -d r3x_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -134,50 +149,15 @@ jobs:
         with:
           node-version: 'lts/*'
 
-      - name: Run tests
+      - name: Run Rails tests against PostgreSQL
         env:
           RAILS_ENV: test
+          R3X_TEST_DATABASE_URL: postgresql://r3x:r3x@127.0.0.1:5432/r3x_test
           # REDIS_URL: redis://localhost:6379/0
         run: bin/rails db:test:prepare test
 
       - name: Run JavaScript tests
         run: node --test test/javascript/*_test.js
-
-  test_postgresql:
-    if: >
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login != 'renovate[bot]' ||
-      github.triggering_actor != 'renovate[bot]' ||
-      !startsWith(github.head_ref, 'renovate/') ||
-      startsWith(github.head_ref, 'renovate/docker.io-library-ruby-')
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
-        env:
-          POSTGRES_DB: r3x_test
-          POSTGRES_PASSWORD: r3x
-          POSTGRES_USER: r3x
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U r3x -d r3x_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Ruby
-        uses: ./.github/actions/setup-ruby
-
-      - name: Run tests against PostgreSQL
-        env:
-          RAILS_ENV: test
-          R3X_TEST_DATABASE_URL: postgresql://r3x:r3x@127.0.0.1:5432/r3x_test
-        run: bin/rails db:test:prepare test
 
   docker_validate:
     if: >
@@ -189,6 +169,7 @@ jobs:
       startsWith(github.head_ref, 'renovate/docker.io-library-ruby-')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services: *postgres_service
     steps:
       - name: Require trusted branch for Docker validation
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
@@ -287,8 +268,11 @@ jobs:
           RUBY
 
       - name: Smoke-test production entrypoint
+        env:
+          POSTGRES_NETWORK: ${{ job.services.postgres.network }}
         run: |
-          docker run --rm --network none -e SECRET_KEY_BASE=ci-smoke-secret -e R3X_SKIP_VAULT_ENV_LOAD=true \
+          docker run --rm --network "$POSTGRES_NETWORK" -e SECRET_KEY_BASE=ci-smoke-secret -e R3X_SKIP_VAULT_ENV_LOAD=true \
+            -e R3X_DATABASE_URL=postgresql://r3x:r3x@postgres:5432/r3x_test \
             "r3x-production:${GITHUB_SHA}" ./bin/rails db:prepare
 
       - name: Verify Ruby uses jemalloc
@@ -320,7 +304,6 @@ jobs:
       - agents_lint
       - lint
       - test
-      - test_postgresql
       - docker_validate
     runs-on: ubuntu-latest
     timeout-minutes: 30

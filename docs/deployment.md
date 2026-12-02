@@ -34,8 +34,7 @@ group. The runtime image has no shell or package manager.
 
 - `SECRET_KEY_BASE`: required for production runtime processes. Generate with
   `bin/rails secret`.
-- `R3X_DATABASE_URL`: preferred production database URL. `R3X_DATABASE_PATH`
-  remains available for SQLite-style file paths.
+- `R3X_DATABASE_URL`: required PostgreSQL database URL for production.
 - `R3X_WORKFLOW_PATHS`: required by jobs processes and combined Puma. See
   [workflow catalog configuration](environment.md#workflow-runtime) for the catalog
   requirements and CLI commands that use it. Scheduling validates the catalog before
@@ -101,6 +100,10 @@ local/operator `bin/workflow` wrapper and is not something pods should set
 directly.
 
 ## Database Preparation
+
+If an existing installation used SQLite, stop its writers and decide which data
+to transfer to PostgreSQL before upgrading. Keep the SQLite files until the
+required data has been verified in PostgreSQL.
 
 Prepare the database before starting a process that synchronizes recurring tasks.
 `bin/setup` does this for local development, and `bin/docker-entrypoint` runs

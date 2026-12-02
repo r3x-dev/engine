@@ -241,22 +241,6 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     assert_equal({ "id" => "42" }, run.trigger_payload)
   end
 
-  test "resumptions SQL follows the active database adapter" do
-    case Dashboard::Run.connection.adapter_name
-    when /sqlite/i
-
-      assert_includes Dashboard::Run.resumptions_positive_sql, "json_extract"
-    when /postgres/i
-
-      assert_equal(
-        %(COALESCE(("solid_queue_jobs"."arguments"::jsonb ->> 'resumptions')::integer, 0) > 0),
-        Dashboard::Run.resumptions_positive_sql,
-      )
-    else
-      flunk "Unsupported test database adapter: #{Dashboard::Run.connection.adapter_name}"
-    end
-  end
-
   test "normalize_arguments symbolized marked keyword hashes" do
     normalized = Dashboard::Run.normalize_arguments(
       "arguments" => [
