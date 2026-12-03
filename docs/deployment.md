@@ -10,8 +10,12 @@ See `docs/environment.md` for the central environment-variable index.
 The Dockerfile uses Docker Hardened Images. Run `docker login dhi.io` before
 building locally. GitHub Actions requires `DHI_USERNAME` and `DHI_TOKEN` secrets
 with read access to the registry. Fork pull requests do not receive these
-secrets, so `docker_validate` fails explicitly for forks while the other CI
-jobs run normally. After reviewing a fork contribution, a maintainer should:
+secrets. On fork pull requests, [`docker_validate`](../.github/workflows/ci.yml)
+compares the Docker build context before and after the PR merge using the
+effective Docker ignore rules. Docker builds are skipped when the context and
+build configuration are unchanged. The separate `lint` job checks YAML on
+forks without DHI credentials. Changes to Docker inputs require validation on a
+trusted branch. For such a contribution, a maintainer should:
 
 1. Create a branch in this repository from the current base and apply the
    reviewed commits. Review all code and build instructions before running it
@@ -25,6 +29,13 @@ jobs run normally. After reviewing a fork contribution, a maintainer should:
 
 This is a maintainer-enforced procedure unless repository rules require
 `docker_validate` before merging and restrict bypasses.
+
+The `stable` production channel and the `test` workflow runtime follow verified
+default-branch builds. Pin a digest for deployment. Full commit SHA tags and
+build attestations identify the source revision.
+
+GHCR updates the two channel tags in separate writes. If publication fails,
+start a fresh CI run on the current default branch with `publish` enabled.
 
 The image runs as UID/GID 1000. Mounted writable directories must permit that
 user to write, unless the deployment explicitly selects a compatible user and

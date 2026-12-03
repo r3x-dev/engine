@@ -39,12 +39,7 @@ show_dockerignore:
 	trap 'rm -rf "$test_dir"' 0 1 2 3 15
 	mkdir -p "$test_dir/context"
 
-	docker build --file - --progress=quiet --output "type=local,dest=$test_dir/context" . >/dev/null <<-'EOF'
-	# syntax=docker/dockerfile:1
-	#check=skip=CopyIgnoredFile
-	FROM scratch
-	COPY . /context
-	EOF
+	BUILDKIT_PROGRESS=quiet bash .github/scripts/export_docker_context.sh . "type=local,dest=$test_dir/context" >/dev/null
 
 	find "$test_dir/context/context" \( -type f -o -type l \) -print |
 		sed "s#^$test_dir/context/context/##" |

@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # check=error=true
 
 # Production is the default target; --target test includes workflow test dependencies.
@@ -9,6 +9,9 @@
 # Keep both base digests aligned with this version; the Renovate Ruby workflow updates them.
 # renovate: datasource=docker depName=docker.io/library/ruby versioning=docker
 ARG RUBY_VERSION=4.0.10
+
+# Keep image timestamps independent of the checkout and build time.
+ARG SOURCE_DATE_EPOCH=0
 # Shared build stage for installing gems
 FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:2c2f82888e7ece5bf24e08f896fe05a30716782e742195f7e17b30d3956027b1 AS build-base
 
@@ -79,18 +82,25 @@ COPY Gemfile Gemfile.lock ./
 
 ENV BUNDLE_WITHOUT="development:test"
 
+# Gem installation can leave varying logs and gemspec permissions.
 RUN bundle install && \
-    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git
+    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git && \
+    find "$BUNDLE_PATH" -type f \( -name gem_make.out -o -name mkmf.log \) -delete && \
+    chmod 0644 "${BUNDLE_PATH}"/ruby/*/specifications/*.gemspec
 
 FROM production-gems AS build
 
-RUN bundle exec bootsnap precompile --gemfile
+ARG SOURCE_DATE_EPOCH
+# Bootsnap stores source mtimes inside its cache records.
+RUN find "$BUNDLE_PATH" -type f -exec touch -m -d "@$SOURCE_DATE_EPOCH" {} + && \
+    bundle exec bootsnap precompile --gemfile
 
 # Copy application code
 COPY . .
 
 # Precompile bootsnap code cache for faster boot
-RUN bundle exec bootsnap precompile app/ lib/ && \
+RUN find app/ lib/ -type f -exec touch -m -d "@$SOURCE_DATE_EPOCH" {} + && \
+    bundle exec bootsnap precompile app/ lib/ && \
     chown -R 1000:1000 log storage tmp
 
 # Install test dependencies separately so they are ready in the published test image.
@@ -100,7 +110,9 @@ ENV BUNDLE_WITHOUT="development:web"
 
 RUN bundle install && \
     bundle clean --force && \
-    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git
+    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git && \
+    find "$BUNDLE_PATH" -type f \( -name gem_make.out -o -name mkmf.log \) -delete && \
+    chmod 0644 "${BUNDLE_PATH}"/ruby/*/specifications/*.gemspec
 
 COPY . .
 RUN chown -R 1000:1000 log storage tmp
@@ -124,9 +136,6 @@ ENV RAILS_ENV="production" \
 
 # Run unprivileged; code and gems stay root-owned.
 USER 1000:1000
-
-ARG GIT_CODE_VERSION=dev
-ENV GIT_CODE_VERSION="${GIT_CODE_VERSION}"
 
 FROM runtime AS test
 

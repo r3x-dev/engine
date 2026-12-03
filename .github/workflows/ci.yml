@@ -8,33 +8,19 @@ on:
         type: boolean
         default: false
   pull_request:
-    paths-ignore: &paths_ignore
-      - '.agents/**'
-      - '.codex*'
-      - '.devcontainer/**'
-      - '.githooks/**'
-      - '.rails-ai-context.yml'
-      - '.vscode/**'
-      - '**/node_modules/**'
-      - '**/dist/**'
-      - 'docs/**'
-      - 'justfile'
-      - 'Justfile'
-      - 'LICENSE'
-      - 'opencode.json'
-      - 'README.md'
-      - 'scratchpad/**'
-      - 'tech-debt-audit-*/**'
   push:
     branches: [main, 'renovate/**']
-    paths-ignore: *paths_ignore
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  # Distinct from the package write lock.
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scan_ruby:
-    if: >
+    if: &run_ci >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login != 'renovate[bot]' ||
@@ -42,10 +28,15 @@ jobs:
       !startsWith(github.head_ref, 'renovate/') ||
       startsWith(github.head_ref, 'renovate/docker.io-library-ruby-')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Ruby
         uses: ./.github/actions/setup-ruby
@@ -57,17 +48,16 @@ jobs:
         run: bin/bundler-audit
 
   agents_lint:
-    if: >
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login != 'renovate[bot]' ||
-      github.triggering_actor != 'renovate[bot]' ||
-      !startsWith(github.head_ref, 'renovate/') ||
-      startsWith(github.head_ref, 'renovate/docker.io-library-ruby-')
+    if: *run_ci
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Ruby
         uses: ./.github/actions/setup-ruby
@@ -76,19 +66,34 @@ jobs:
         run: bin/lint-r3x
 
   lint:
-    if: >
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login != 'renovate[bot]' ||
-      github.triggering_actor != 'renovate[bot]' ||
-      !startsWith(github.head_ref, 'renovate/') ||
-      startsWith(github.head_ref, 'renovate/docker.io-library-ruby-')
+    if: *run_ci
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     env:
       RUBOCOP_CACHE_ROOT: tmp/rubocop
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read dprint version from Dockerfile
+        id: dprint-version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^ARG DPRINT_VERSION=//p' Dockerfile)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error::Dockerfile must contain exactly one ARG DPRINT_VERSION=x.y.z.'
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check YAML formatting
+        uses: dprint/check@84bad67496489d795764b52b60d0667746b2961f # v2.7
+        with:
+          dprint-version: ${{ steps.dprint-version.outputs.value }}
 
       - name: Set up Ruby
         uses: ./.github/actions/setup-ruby
@@ -107,15 +112,11 @@ jobs:
         run: bin/rubocop -f github
 
   test:
-    if: >
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login != 'renovate[bot]' ||
-      github.triggering_actor != 'renovate[bot]' ||
-      !startsWith(github.head_ref, 'renovate/') ||
-      startsWith(github.head_ref, 'renovate/docker.io-library-ruby-')
+    if: *run_ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
 
     # services:
     #  redis:
@@ -140,6 +141,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Ruby
         uses: ./.github/actions/setup-ruby
@@ -160,33 +163,58 @@ jobs:
         run: node --test test/javascript/*_test.js
 
   docker_validate:
-    if: >
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login != 'renovate[bot]' ||
-      github.triggering_actor != 'renovate[bot]' ||
-      !startsWith(github.head_ref, 'renovate/') ||
-      startsWith(github.head_ref, 'renovate/docker.io-library-ruby-')
+    if: *run_ci
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     services: *postgres_service
     steps:
-      - name: Require trusted branch for Docker validation
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check Docker build inputs on fork pull requests
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork
         run: |
+          set -euo pipefail
+          base=$(git rev-parse --verify HEAD^1)
+          exporter=.github/scripts/export_docker_context.sh
+
+          # The build also reads configuration outside the copied context.
+          config_changes=$(git --no-pager diff --name-only "$base" HEAD -- \
+            Dockerfile .dockerignore Dockerfile.dockerignore .github/workflows/ci.yml "$exporter")
+          if [[ -z "$config_changes" ]]; then
+            probe=$(mktemp -d)
+            git worktree add --detach "$probe/base" "$base"
+            trap 'git worktree remove --force "$probe/base"; rm -rf "$probe"' EXIT
+
+            context_digest() {
+              BUILDKIT_PROGRESS=plain bash "$probe/base/$exporter" "$1" type=tar,dest=- | sha256sum
+            }
+            base_digest=$(context_digest "$probe/base")
+            merge_digest=$(context_digest .)
+            if [[ "$base_digest" == "$merge_digest" ]]; then
+              echo 'Docker build inputs are unchanged.'
+              exit 0
+            fi
+          fi
+
           echo '::error::Docker validation cannot run for a fork because DHI credentials are unavailable. After reviewing the contribution, validate it in a pull request from a trusted repository branch; see docs/deployment.md.'
           exit 1
 
-      - name: Checkout code
-        uses: actions/checkout@v7
-
       - name: Run droast (Dockerfile linter)
+        if: &trusted_docker_source github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
         uses: immanuwell/dockerfile-roast@1.8.0
 
       - name: Set up Docker Buildx
+        if: *trusted_docker_source
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to DHI
+        if: *trusted_docker_source
         uses: docker/login-action@v4
         with:
           registry: dhi.io
@@ -194,6 +222,7 @@ jobs:
           password: ${{ secrets.DHI_TOKEN }}
 
       - name: Build development Docker image
+        if: *trusted_docker_source
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -202,14 +231,9 @@ jobs:
           load: true
           push: false
           tags: r3x-dev:${{ github.sha }}
-      - name: Prepare formatter plugins and lint YAML with development image
-        run: |
-          docker run --rm --read-only --tmpfs /tmp:mode=1777 \
-            --volume "${GITHUB_WORKSPACE}:/workspace:ro" --workdir /workspace \
-            --env DPRINT_CACHE_DIR=/tmp/dprint \
-            --entrypoint /bin/bash "r3x-dev:${GITHUB_SHA}" -c 'bin/dprint install && bin/dprint check'
 
       - name: Build production Docker image
+        if: *trusted_docker_source
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -218,12 +242,11 @@ jobs:
           load: true
           push: false
           tags: r3x-production:${{ github.sha }}
-          build-args: |
-            GIT_CODE_VERSION=${{ github.sha }}
           cache-from: type=gha,scope=docker-production
           cache-to: type=gha,mode=max,scope=docker-production
 
       - name: Build workflow test Docker image
+        if: *trusted_docker_source
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -232,12 +255,11 @@ jobs:
           load: true
           push: false
           tags: r3x-test:${{ github.sha }}
-          build-args: |
-            GIT_CODE_VERSION=${{ github.sha }}
           cache-from: type=gha,scope=docker-test
           cache-to: type=gha,mode=max,scope=docker-test
 
       - name: Verify Ruby matches the Dockerfile version
+        if: *trusted_docker_source
         run: |
           expected=$(sed -n 's/^ARG RUBY_VERSION=//p' Dockerfile)
           for target in dev production; do
@@ -249,6 +271,7 @@ jobs:
           done
 
       - name: Smoke-test workflow test runtime
+        if: *trusted_docker_source
         run: |
           docker run --rm -i --network none "r3x-test:${GITHUB_SHA}" - <<'RUBY'
           require "./config/environment"
@@ -268,6 +291,7 @@ jobs:
           RUBY
 
       - name: Smoke-test production entrypoint
+        if: *trusted_docker_source
         env:
           POSTGRES_NETWORK: ${{ job.services.postgres.network }}
         run: |
@@ -276,6 +300,7 @@ jobs:
             "r3x-production:${GITHUB_SHA}" ./bin/rails db:prepare
 
       - name: Verify Ruby uses jemalloc
+        if: *trusted_docker_source
         run: |
           for image in "r3x-test:${GITHUB_SHA}" "r3x-production:${GITHUB_SHA}"; do
           docker run --rm -i --network none --entrypoint ruby "$image" -rfiddle - <<'RUBY'
@@ -288,8 +313,8 @@ jobs:
           RUBY
           done
 
-  # stable and test follow verified default-branch commits. Recover with a fresh
-  # CI run on the default branch and publish enabled.
+  # stable and test follow the verified default branch. A green follow-up can
+  # publish pending changes. Recover with a fresh default-branch run and publish enabled.
   docker_publish:
     concurrency:
       group: ghcr-${{ github.repository }}
@@ -310,12 +335,38 @@ jobs:
     permissions:
       contents: read
       packages: write
+      attestations: write
+      id-token: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
     steps:
-      - &require_current_branch
-        name: Verify commit is still default-branch HEAD under package lock
-        env:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to DHI
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: dhi.io
+          username: ${{ secrets.DHI_USERNAME }}
+          password: ${{ secrets.DHI_TOKEN }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify default-branch HEAD before building
+        id: current_before_build
+        env: &freshness_env
           GH_TOKEN: ${{ github.token }}
-        run: |
+        run: &verify_current_head |
           set -euo pipefail
           default_head="$(gh api graphql \
             -f query='query($owner: String!, $name: String!) {
@@ -325,77 +376,90 @@ jobs:
             }' \
             -f owner="${GITHUB_REPOSITORY_OWNER}" \
             -f name="${GITHUB_REPOSITORY#*/}" \
-            --jq '.data.repository.defaultBranchRef | "\(.prefix)\(.name) @ \(.target.oid)"')"
-          run_head="${GITHUB_REF} @ ${GITHUB_SHA}"
-          if [[ "${run_head}" != "${default_head}" ]]; then
-            echo "::error::Run ${run_head} differs from default-branch HEAD ${default_head}. Start a new CI run on the default branch with publish enabled."
+            --jq '.data.repository.defaultBranchRef | select(.prefix and .name and .target.oid) | "\(.prefix)\(.name) @ \(.target.oid)"')"
+          if [[ -z "$default_head" ]]; then
+            echo '::error::Could not identify default-branch HEAD.'
             exit 1
           fi
-
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to DHI
-        uses: docker/login-action@v4
-        with:
-          registry: dhi.io
-          username: ${{ secrets.DHI_USERNAME }}
-          password: ${{ secrets.DHI_TOKEN }}
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Docker meta
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/${{ github.repository }}
-          flavor: latest=false
-          tags: |
-            # stable release channel
-            type=raw,value=stable
-            # full length sha
-            type=sha,format=long,prefix=
-
-      - *require_current_branch
+          run_head="$GITHUB_REF @ $GITHUB_SHA"
+          if [[ "$run_head" == "$default_head" ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping superseded run $run_head. Default-branch HEAD is $default_head."
+          fi
 
       - name: Build and push production image
-        uses: docker/build-push-action@v7
+        id: build_production
+        if: steps.current_before_build.outputs.publish == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
           target: production
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            GIT_CODE_VERSION=${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: &publish_labels org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          outputs: &publish_export type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true
+          provenance: false
           cache-from: type=gha,scope=docker-production
           cache-to: type=gha,mode=max,scope=docker-production
 
-      - *require_current_branch
-
       - name: Build and push workflow test image
-        uses: docker/build-push-action@v7
+        id: build_test
+        if: steps.current_before_build.outputs.publish == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
           target: test
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:test
-            ghcr.io/${{ github.repository }}:test-${{ github.sha }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            GIT_CODE_VERSION=${{ github.sha }}
+          tags: ${{ env.IMAGE }}:test-${{ github.sha }}
+          labels: *publish_labels
+          outputs: *publish_export
+          provenance: false
           cache-from: type=gha,scope=docker-test
           cache-to: type=gha,mode=max,scope=docker-test
+
+      - name: Attest the production image digest
+        if: steps.current_before_build.outputs.publish == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build_production.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest the workflow test image digest
+        if: steps.current_before_build.outputs.publish == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build_test.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      # Prepare both immutable images before either mutable channel is updated.
+      - name: Verify default-branch HEAD before updating stable and test
+        id: current_before_promotion
+        if: steps.current_before_build.outputs.publish == 'true'
+        env: *freshness_env
+        run: *verify_current_head
+
+      - name: Update stable and test with the published digests
+        if: steps.current_before_promotion.outputs.publish == 'true'
+        env:
+          PRODUCTION_DIGEST: ${{ steps.build_production.outputs.digest }}
+          TEST_DIGEST: ${{ steps.build_test.outputs.digest }}
+        run: |
+          set -euo pipefail
+
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:stable" "$IMAGE@$PRODUCTION_DIGEST"
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:test" "$IMAGE@$TEST_DIGEST"
+
+          stable="$(docker buildx imagetools inspect "$IMAGE:stable" --format '{{.Manifest.Digest}}')"
+          test_image="$(docker buildx imagetools inspect "$IMAGE:test" --format '{{.Manifest.Digest}}')"
+          if [[ "$stable" != "$PRODUCTION_DIGEST" || "$test_image" != "$TEST_DIGEST" ]]; then
+            echo '::error::The registry tags differ from the published image digests.'
+            exit 1
+          fi
+
+          printf 'Image digests for %s\n\n- stable: %s\n- test: %s\n' \
+            "$GITHUB_SHA" "$stable" "$test_image" >> "$GITHUB_STEP_SUMMARY"
