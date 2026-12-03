@@ -43,6 +43,32 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "/workflow-runs"
   end
 
+  test "root overview links mobile recent runs directly to run details" do
+    get "/"
+
+    assert_response :success
+    assert_select ".overview-recent-runs-table tbody tr", count: 1
+    assert_select ".overview-recent-runs-list > li", count: 1 do
+      assert_select "a[href=?]", "/workflow-runs/#{@job.id}", count: 1 do
+        assert_select ".overview-recent-run-title", text: "Test Workflow"
+        assert_select ".pill-row", text: /Finished/
+        assert_select ".meta", text: /\d{2}:\d{2}/
+      end
+    end
+  end
+
+  test "empty recent runs shows one shared message" do
+    clear_tables
+
+    get "/"
+
+    assert_response :success
+    assert_select ".overview-recent-runs .empty", count: 1,
+      text: "No recent workflow runs are visible yet."
+    assert_select ".overview-recent-runs-list", count: 0
+    assert_select ".overview-recent-runs-table", count: 0
+  end
+
   test "dashboard pages render successfully with an empty database" do
     clear_tables
 
