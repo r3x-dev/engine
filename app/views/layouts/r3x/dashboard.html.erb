@@ -3,7 +3,7 @@
   <head>
     <title><%= content_for?(:title) ? yield(:title) : "R3x Dashboard" %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="data:image/svg+xml;base64,<%= Base64.strict_encode64(render("layouts/r3x/favicon")) %>" type="image/svg+xml">
     <meta name="theme-color" content="#1f2328">
     <style>
       :root {

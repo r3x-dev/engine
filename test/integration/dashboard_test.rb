@@ -41,6 +41,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "View all runs"
     assert_includes response.body, "/workflow-runs?status=failed"
     assert_includes response.body, "/workflow-runs"
+    assert_select 'link[rel="icon"][href^="data:image/svg+xml;base64,"]', count: 1
   end
 
   test "dashboard pages render successfully with an empty database" do
