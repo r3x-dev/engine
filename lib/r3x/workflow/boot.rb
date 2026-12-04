@@ -11,7 +11,8 @@ module R3x
 
       def load_and_schedule!
         load!
-        RecurringTasksConfig.schedule_all!
+        GoodJob.configuration.options[:cron] = RecurringTasksConfig.schedule_all!
+        Rails.configuration.good_job.enable_cron = true
       end
     end
   end

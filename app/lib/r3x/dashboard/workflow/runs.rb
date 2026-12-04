@@ -17,14 +17,14 @@ module R3x
         end
 
         def all
-          logical_job_groups.filter_map { |job_group| build_logical_run(job_group) }
+          ::Dashboard::Run.recent(limit:, class_names: relevant_class_names, status:)
+            .with_first_attempt.includes(:waiting_claim)
+            .filter_map { |job| build_logical_run(job)&.to_h }
         end
 
         def find!(job_id)
-          initial_job = find_job!(job_id)
-          @jobs = ([initial_job] + related_jobs_for(initial_job)).uniq(&:id)
-
-          build_logical_run(@jobs) || raise(KeyError, "Unknown workflow run '#{job_id}'")
+          job = ::Dashboard::Run.with_first_attempt.find(job_id)
+          build_logical_run(job)&.to_h(include_error_details: true) || raise(KeyError, "Unknown workflow run '#{job_id}'")
         rescue ActiveRecord::RecordNotFound
           raise KeyError, "Unknown workflow run '#{job_id}'"
         end
@@ -33,48 +33,12 @@ module R3x
 
         attr_reader :limit, :status, :workflow_key
 
-        def logical_job_groups
-          jobs_with_related_fragments
-            .group_by { |job| job.active_job_id.presence || job.id }
-            .values
-        end
-
-        def jobs_with_related_fragments
-          (jobs + related_jobs_for(jobs)).uniq(&:id)
-        end
-
-        def related_jobs_for(records)
-          active_job_ids = Array(records).map(&:active_job_id).compact_blank.uniq
-          return [] if active_job_ids.empty?
-
-          ::Dashboard::Run.with_execution_associations.where(active_job_id: active_job_ids).to_a
-        end
-
-        def build_logical_run(job_group)
-          sorted_jobs = job_group.sort_by { |job| [job.created_at, job.id] }
-          first_job = sorted_jobs.first
-          resolved_workflow_key = class_names_to_keys[first_job.class_name]
+        def build_logical_run(job)
+          resolved_workflow_key = class_names_to_keys[job.class_name]
           return if resolved_workflow_key.blank?
 
-          trigger_key = first_job.trigger_key
-          recurring_task = recurring_task_for(workflow_key: resolved_workflow_key, trigger_key:)
-          Workflow::LogicalRun.new(
-            jobs: sorted_jobs,
-            workflow_key: resolved_workflow_key,
-            recurring_task:,
-            known_workflow: true,
-          ).to_h
-        end
-
-        def find_job!(job_id)
-          ::Dashboard::Run.with_execution_associations.find(job_id)
-        end
-
-        def jobs
-          @jobs ||= begin
-            ids = ::Dashboard::Run.recent_ids(limit:, class_names: relevant_class_names, status:)
-            ::Dashboard::Run.with_execution_associations.in_order_of(:id, ids).to_a
-          end
+          recurring_task = recurring_task_for(workflow_key: resolved_workflow_key, trigger_key: job.trigger_key)
+          Workflow::LogicalRun.new(job:, workflow_key: resolved_workflow_key, recurring_task:)
         end
 
         def recurring_task_for(workflow_key:, trigger_key:)

@@ -16,41 +16,35 @@ module R3x
         TestDbCleanup.clear_runtime_tables!
       end
 
-      test "limits logical runs after grouping repeated fragments" do
+      test "limits runs independently of the number of execution attempts" do
         older = DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: "older-run",
-          created_at: 2.hours.ago, finished_at: 1.hour.ago
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 2.hours.ago, finished_at: 1.hour.ago,
         )
-        fragments = 55.times.map do |index|
-          DashboardJobRows.create_job!(
-            job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: "resumed-run",
-            created_at: (60 - index).minutes.ago, finished_at: (59 - index).minutes.ago
-          )
+        resumed = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 1.hour.ago, finished_at: 1.minute.ago,
+        )
+        55.times do |index|
+          resumed.executions.create!(created_at: (60 - index).minutes.ago, finished_at: (59 - index).minutes.ago)
         end
 
         [{}, { workflow_key: "test_workflow" }, { status: "finished" }].each do |filters|
           runs = Workflow::Runs.new(**filters, limit: 2).all
 
-          assert_equal [fragments.last.id, older.id], runs.map { |run| run[:job_id] }
-          assert_equal fragments.first.created_at, runs.first[:enqueued_at]
+          assert_equal [resumed.id, older.id], runs.map { |run| run[:job_id] }
+          assert_equal resumed.created_at, runs.first[:enqueued_at]
         end
       end
 
       test "filters whole runs before limiting finished history" do
         older = DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: "older-finished-run",
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [],
           created_at: 3.hours.ago, finished_at: 2.hours.ago
         )
-        51.times do |index|
-          active_job_id = "sleeping-run-#{index}"
-          DashboardJobRows.create_job!(
-            job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:,
-            created_at: 1.hour.ago, finished_at: 30.minutes.ago
-          )
+        51.times do
           resumed = DashboardJobRows.create_job!(
-            job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id:, created_at: 20.minutes.ago,
+            job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 20.minutes.ago,
           )
-          resumed.update!(arguments: resumed.arguments.merge("resumptions" => 1))
+          resumed.update!(serialized_params: resumed.serialized_params.merge("resumptions" => 1))
         end
 
         runs = Workflow::Runs.new(status: "finished", limit: 1).all
@@ -89,78 +83,22 @@ module R3x
         assert_equal job.created_at, run[:started_at]
       end
 
-      test "groups resumed workflow fragments into one logical run" do
-        active_job_id = "aj-resumed-workflow"
-        initial_job = DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 3.minutes.ago,
-          created_at: 5.minutes.ago,
-          updated_at: 3.minutes.ago,
-        )
-        resumed_job = DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          created_at: 3.minutes.ago,
-          updated_at: 3.minutes.ago,
-          scheduled_at: 2.minutes.from_now,
-        )
-        resumed_job.update!(arguments: resumed_job.arguments.merge("resumptions" => 1))
-        SolidQueue::ReadyExecution.where(job_id: resumed_job.id).delete_all
-        scheduled_execution = SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: resumed_job.id)
-        scheduled_execution.update!(
-          queue_name: resumed_job.queue_name,
-          priority: resumed_job.priority,
-          scheduled_at: resumed_job.scheduled_at,
-          created_at: resumed_job.created_at,
-        )
-
-        runs = Workflow::Runs.new.all.select { |entry| entry[:active_job_id] == active_job_id }
-
-        assert_equal 1, runs.size
-        assert_equal resumed_job.id, runs.first[:job_id]
-        assert_equal "sleeping", runs.first[:status]
-        assert_equal 1, runs.first[:resumptions]
-        assert_equal initial_job.created_at.to_i, runs.first[:enqueued_at].to_i
-        assert_nil runs.first[:finished_at]
-      end
-
       test "counts the final resumed execution in a finished logical run" do
-        active_job_id = "aj-finished-after-two-resumes"
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 5.minutes.ago,
-          created_at: 7.minutes.ago,
-          updated_at: 5.minutes.ago,
-        )
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 3.minutes.ago,
-          created_at: 5.minutes.ago,
-          updated_at: 3.minutes.ago,
-        )
         final_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
-          active_job_id:,
           finished_at: 1.minute.ago,
           created_at: 3.minutes.ago,
           updated_at: 1.minute.ago,
         )
         final_job.update!(
-          arguments: final_job.arguments.merge(
+          serialized_params: final_job.serialized_params.merge(
             "continuation" => { "completed" => %w[check_camera_1 check_camera_2] },
             "resumptions"  => 1,
           ),
         )
 
-        runs = Workflow::Runs.new.all.select { |entry| entry[:active_job_id] == active_job_id }
+        runs = Workflow::Runs.new.all
 
         assert_equal 1, runs.size
         assert_equal final_job.id, runs.first[:job_id]
@@ -168,65 +106,15 @@ module R3x
         assert_equal 2, runs.first[:resumptions]
       end
 
-      test "sleeping filter includes scheduled resumed workflow fragments" do
-        active_job_id = "aj-scheduled-resume"
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 3.minutes.ago,
-          created_at: 5.minutes.ago,
-          updated_at: 3.minutes.ago,
-        )
-        resumed_job = DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          created_at: 3.minutes.ago,
-          updated_at: 3.minutes.ago,
-          scheduled_at: 2.minutes.from_now,
-        )
-        resumed_job.update!(arguments: resumed_job.arguments.merge("resumptions" => 1))
-        SolidQueue::ReadyExecution.where(job_id: resumed_job.id).delete_all
-        scheduled_execution = SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: resumed_job.id)
-        scheduled_execution.update!(
-          queue_name: resumed_job.queue_name,
-          priority: resumed_job.priority,
-          scheduled_at: resumed_job.scheduled_at,
-          created_at: resumed_job.created_at,
-        )
-
-        runs = Workflow::Runs.new(status: "sleeping").all
-
-        assert_includes runs.map { |run| run[:active_job_id] }, active_job_id
-      end
-
       test "sleeping filter is not crowded out by newer queued workflow jobs" do
-        active_job_id = "aj-old-sleeping-run"
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 2.hours.ago,
-          created_at: 3.hours.ago,
-          updated_at: 2.hours.ago,
-        )
         sleeping_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
-          active_job_id:,
           created_at: 2.hours.ago,
           updated_at: 2.hours.ago,
           scheduled_at: 1.hour.from_now,
         )
-        sleeping_job.update!(arguments: sleeping_job.arguments.merge("resumptions" => 1))
-        SolidQueue::ReadyExecution.where(job_id: sleeping_job.id).delete_all
-        SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: sleeping_job.id).update!(
-          queue_name: sleeping_job.queue_name,
-          priority: sleeping_job.priority,
-          scheduled_at: sleeping_job.scheduled_at,
-          created_at: sleeping_job.created_at,
-        )
+        sleeping_job.update!(serialized_params: sleeping_job.serialized_params.merge("resumptions" => 1))
 
         75.times do |index|
           DashboardJobRows.create_job!(
@@ -239,27 +127,19 @@ module R3x
 
         runs = Workflow::Runs.new(status: "sleeping", limit: 10).all
 
-        assert_includes runs.map { |run| run[:active_job_id] }, active_job_id
-        assert_equal "sleeping", runs.find { |run| run[:active_job_id] == active_job_id }[:status]
+        assert_includes runs.map { |run| run[:active_job_id] }, sleeping_job.active_job_id
+        assert_equal "sleeping", runs.find { |run| run[:active_job_id] == sleeping_job.active_job_id }[:status]
       end
 
-      test "started_at uses claimed_execution time for running jobs" do
+      test "started_at uses performed_at for running jobs" do
         job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
           created_at: 5.minutes.ago,
           updated_at: 2.minutes.ago,
         )
-        process = SolidQueue::Process.create!(
-          name: "test-worker-1",
-          kind: "Worker",
-          pid: $$,
-          hostname: "localhost",
-          last_heartbeat_at: Time.current,
-          created_at: Time.current,
-        )
         claimed_at = 2.minutes.ago
-        SolidQueue::ClaimedExecution.create!(job_id: job.id, process_id: process.id, created_at: claimed_at)
+        job.update!(performed_at: claimed_at)
 
         run = Workflow::Runs.new.all.find { |entry| entry[:job_id] == job.id }
 
@@ -289,7 +169,7 @@ module R3x
           created_at: 5.minutes.ago,
           updated_at: 1.minute.ago,
         )
-        SolidQueue::FailedExecution.create!(job_id: job.id, error: "boom", created_at: 1.minute.ago)
+        DashboardJobRows.fail_job!(job_id: job.id, error: "boom", created_at: 1.minute.ago)
 
         run = Workflow::Runs.new.all.find { |entry| entry[:job_id] == job.id }
 
@@ -340,7 +220,7 @@ module R3x
           created_at: 5.minutes.ago,
           updated_at: 1.minute.ago,
         )
-        SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "bad", created_at: 1.minute.ago)
+        DashboardJobRows.fail_job!(job_id: failed_job.id, error: "bad", created_at: 1.minute.ago)
 
         runs = Workflow::Runs.new(workflow_key: "test_workflow", status: "failed").all
 
@@ -369,7 +249,7 @@ module R3x
           created_at: 10.minutes.ago,
           updated_at: 9.minutes.ago,
         )
-        SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "bad", created_at: 9.minutes.ago)
+        DashboardJobRows.fail_job!(job_id: failed_job.id, error: "bad", created_at: 9.minutes.ago)
 
         75.times do |index|
           DashboardJobRows.create_job!(
@@ -446,13 +326,12 @@ module R3x
       private
 
       def seed_runtime_catalog
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
           queue_name: "default",
-          static: false,
         )
       end
     end

@@ -33,6 +33,14 @@ module R3x
 
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 8.1
+    config.active_job.queue_adapter = :good_job
+    config.good_job.execution_mode = :external
+    config.good_job.dequeue_query_sort = :scheduled_at
+    config.good_job.threads = Integer(R3x::Env.fetch("JOB_THREADS") || 3)
+    job_processes = Integer(R3x::Env.fetch("JOB_CONCURRENCY") || 1)
+    config.good_job.subprocesses = job_processes > 1 ? job_processes : 0
+    config.good_job.shutdown_timeout = Integer(R3x::Env.fetch("GOOD_JOB_SHUTDOWN_TIMEOUT") || 900)
+    config.good_job.cleanup_discarded_jobs = false
 
     # Only loads a smaller set of middleware suitable for API only apps.
     # Middleware like session, flash, cookies can be added back manually.

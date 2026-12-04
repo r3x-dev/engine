@@ -12,13 +12,12 @@ module R3x
       end
 
       test "builds summary with recurring task and healthy status" do
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
           queue_name: "default",
-          static: false,
         )
         DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -120,13 +119,12 @@ module R3x
       test "last run summary follows recorded activity instead of newest enqueue time" do
         job_class_name = DashboardTestWorkflows.ensure_class("OverlapWorkflow")
 
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:overlap_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: job_class_name,
           arguments: ["schedule:abc123"],
           queue_name: "default",
-          static: false,
         )
 
         long_running_job = DashboardJobRows.create_job!(
@@ -135,7 +133,7 @@ module R3x
           created_at: 10.minutes.ago,
           updated_at: 30.seconds.ago,
         )
-        SolidQueue::FailedExecution.create!(job_id: long_running_job.id, error: "boom", created_at: 30.seconds.ago)
+        DashboardJobRows.fail_job!(job_id: long_running_job.id, error: "boom", created_at: 30.seconds.ago)
 
         DashboardJobRows.create_job!(
           job_class_name:,
@@ -156,20 +154,18 @@ module R3x
         recently_ready_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
-          active_job_id: "older-continuation",
           created_at: 10.minutes.ago,
         )
         later_enqueued_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
-          active_job_id: "newer-continuation",
           created_at: 5.minutes.ago,
         )
         [recently_ready_job, later_enqueued_job].each do |job|
-          job.update!(arguments: job.arguments.merge("resumptions" => 1))
+          job.update!(serialized_params: job.serialized_params.merge("resumptions" => 1))
         end
-        SolidQueue::ReadyExecution.find_by!(job_id: recently_ready_job.id).update!(created_at: 1.minute.ago)
-        SolidQueue::ReadyExecution.find_by!(job_id: later_enqueued_job.id).update!(created_at: 3.minutes.ago)
+        recently_ready_job.update!(updated_at: 1.minute.ago, scheduled_at: 1.hour.from_now)
+        later_enqueued_job.update!(updated_at: 3.minutes.ago, scheduled_at: 30.minutes.from_now)
 
         summary = Workflow::Summaries.new.find!("test_workflow")
 
@@ -177,42 +173,23 @@ module R3x
       end
 
       test "last run summary counts the final resumed execution" do
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
           queue_name: "default",
-          static: false,
         )
 
-        active_job_id = "aj-summary-finished-after-two-resumes"
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 5.minutes.ago,
-          created_at: 7.minutes.ago,
-          updated_at: 5.minutes.ago,
-        )
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 3.minutes.ago,
-          created_at: 5.minutes.ago,
-          updated_at: 3.minutes.ago,
-        )
         final_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
-          active_job_id:,
           finished_at: 1.minute.ago,
           created_at: 3.minutes.ago,
           updated_at: 1.minute.ago,
         )
         final_job.update!(
-          arguments: final_job.arguments.merge(
+          serialized_params: final_job.serialized_params.merge(
             "continuation" => { "completed" => %w[check_camera_1 check_camera_2] },
             "resumptions"  => 1,
           ),
@@ -255,13 +232,12 @@ module R3x
       def create_dashboard_workflow(workflow_key:, trigger_key:, run_status: nil, recorded_at: nil)
         job_class_name = DashboardTestWorkflows.ensure_class(workflow_key.camelize)
 
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:#{workflow_key}:#{trigger_key}",
           schedule: "0 * * * *",
           class_name: job_class_name,
           arguments: [trigger_key],
           queue_name: "default",
-          static: false,
         )
 
         return if run_status.blank?
@@ -276,7 +252,7 @@ module R3x
 
         return unless run_status == "failed"
 
-        SolidQueue::FailedExecution.create!(job_id: job.id, error: "#{workflow_key} failed", created_at: recorded_at)
+        DashboardJobRows.fail_job!(job_id: job.id, error: "#{workflow_key} failed", created_at: recorded_at)
       end
     end
   end

@@ -21,7 +21,7 @@ module ActiveSupport
     include TestEnvHelpers
 
     # Add more helper methods to be used by all tests here...
-    # The suite stays serial on purpose because tests share Solid Queue tables.
+    # The suite stays serial on purpose because tests share GoodJob tables.
 
     def capture_logged_output
       io = StringIO.new

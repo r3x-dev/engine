@@ -52,7 +52,7 @@
     </div>
   </div>
 
-  <% failed_enqueue_requests = @enqueue_requests.select { |request| request.failed_execution.present? } %>
+  <% failed_enqueue_requests = @enqueue_requests.select { |request| request.failure.present? } %>
   <% if @enqueue_failed || failed_enqueue_requests.any? %>
     <div class="stack">
       <% if @enqueue_failed %>
@@ -66,7 +66,7 @@
             <%= dashboard_pill("Run request failed", "danger") %>
             <span>Request <code><%= request.id %></code> · <%= dashboard_timestamp(request.created_at) %></span>
           </div>
-          <p class="overview-error-message"><%= R3x::Dashboard::ErrorDetails.new(request.failed_execution.error).summary %></p>
+          <p class="overview-error-message"><%= R3x::Dashboard::ErrorDetails.new(request.failure).summary %></p>
         </div>
       <% end %>
     </div>

@@ -86,7 +86,7 @@ module R3x
           @observed_workflow_class_names_to_keys ||= ::Dashboard::Run
             .direct_workflows
             .distinct
-            .pluck(:class_name)
+            .pluck(:job_class)
             .each_with_object({}) do |class_name, mapping|
               workflow_key = workflow_key_from_class_name(class_name)
               next if workflow_key.blank?

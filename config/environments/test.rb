@@ -29,7 +29,6 @@ Rails.application.configure do
   # config.action_view.annotate_rendered_view_with_filenames = true
 
   config.active_job.queue_adapter = :test
-  config.solid_queue.clear_finished_jobs_after = 2.weeks
 
   unless R3x::RuntimeProfile.headless?
     # Configure public file server for tests with cache-control for performance.

@@ -32,7 +32,7 @@ gem "mail", require: false
 
 # Use the database-backed adapters for Rails.cache and Active Job
 gem "solid_cache"
-gem "solid_queue"
+gem "good_job"
 
 # CLI tools
 gem "highline", require: false
