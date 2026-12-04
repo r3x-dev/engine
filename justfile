@@ -41,11 +41,11 @@ show_dockerignore:
 
 	BUILDKIT_PROGRESS=quiet bash .github/scripts/export_docker_context.sh . "type=local,dest=$test_dir/context" >/dev/null
 
-	find "$test_dir/context/context" \( -type f -o -type l \) -print |
-		sed "s#^$test_dir/context/context/##" |
+	find "$test_dir/context" \( -type f -o -type l \) -print |
+		sed "s#^$test_dir/context/##" |
 		sort > "$test_dir/included"
 
 	cat "$test_dir/included"
 	printf '\n%s\n' '---'
 	printf 'Total files:\t%s\n' "$(wc -l < "$test_dir/included" | awk '{print $1}')"
-	printf 'Total size:\t%s\n' "$(du -sh "$test_dir/context/context" | awk '{print $1}')"
+	printf 'Total size:\t%s\n' "$(du -sh "$test_dir/context" | awk '{print $1}')"

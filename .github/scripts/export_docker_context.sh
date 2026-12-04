@@ -12,7 +12,7 @@ if [[ -f "$context/Dockerfile.dockerignore" ]]; then
 fi
 
 # Use Docker's context filtering without pulling DHI images or running project code.
-printf 'FROM scratch\nCOPY . /context\n' > "$definition/Dockerfile"
+printf 'FROM scratch\nCOPY . /\n' > "$definition/Dockerfile"
 
-docker buildx build --build-arg SOURCE_DATE_EPOCH=0 \
+DOCKER_BUILDKIT=1 docker build --build-arg SOURCE_DATE_EPOCH=0 \
   --file "$definition/Dockerfile" --output "$output" "$context"
