@@ -10,7 +10,13 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_03_101652) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_090000) do
+  create_table "r3x_workflow_admissions", force: :cascade do |t|
+    t.string "workflow_job_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["workflow_job_id"], name: "index_r3x_workflow_admissions_on_workflow_job_id", unique: true
+  end
+
   create_table "solid_cache_entries", force: :cascade do |t|
     t.integer "byte_size", null: false
     t.datetime "created_at", null: false

@@ -22,6 +22,107 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
     SolidQueue::Semaphore.delete_all
   end
 
+  test "replaying a request after enqueue but before acknowledgement does not enqueue another workflow" do
+    request = enqueue_request(["manual:manual"], queue_name: "critical", priority: 7)
+    ActiveJob::Base.deserialize(request.arguments).perform_now
+
+    assert_nil request.reload.finished_at
+    assert_equal [["critical", 7]], workflow_jobs.pluck(:queue_name, :priority)
+
+    assert_no_difference -> { workflow_jobs.count } do
+      perform_next
+    end
+
+    assert_predicate request.reload.finished_at, :present?
+    assert_equal 1, R3x::Workflow::Admission.where(workflow_job_id: request.workflow_job_id).count
+  end
+
+  test "admission receipts survive removal of finished queue history" do
+    request = enqueue_request(["manual:manual"])
+    serialized_request = request.arguments
+    perform_next
+    workflow_jobs.sole.update!(finished_at: 3.weeks.ago)
+    SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0)
+
+    assert_empty workflow_jobs
+
+    assert_no_difference -> { workflow_jobs.count } do
+      ActiveJob::Base.deserialize(serialized_request).perform_now
+    end
+
+    assert_equal 1, R3x::Workflow::Admission.where(workflow_job_id: request.workflow_job_id).count
+  end
+
+  test "an admitted replay no longer needs the workflow class to be available" do
+    request = enqueue_request(["manual:manual"])
+    perform_next
+    workflow = Workflows.send(:remove_const, :AdmissionWorkflow)
+
+    assert_no_difference -> { SolidQueue::Job.count } do
+      ActiveJob::Base.deserialize(request.arguments).perform_now
+    end
+  ensure
+    Workflows.const_set(:AdmissionWorkflow, workflow) if workflow
+  end
+
+  test "an enqueue callback failure rolls back the child and admission receipt" do
+    request = enqueue_request(["raise_after_enqueue"])
+
+    error = assert_raises(RuntimeError) { perform_next }
+
+    assert_equal "Admission callback failed", error.message
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+    assert_empty SolidQueue::Semaphore.all
+    assert_not R3x::Workflow::Admission.exists?(workflow_job_id: request.workflow_job_id)
+  end
+
+  test "a nested callback rollback cannot acknowledge a missing workflow using stale success flags" do
+    request = enqueue_request(["rollback_enqueued_child"])
+
+    error = assert_raises(RuntimeError) { perform_next }
+
+    assert_includes error.message, "aborted or discarded"
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+    assert_empty SolidQueue::Semaphore.all
+    assert_not R3x::Workflow::Admission.exists?(workflow_job_id: request.workflow_job_id)
+  end
+
+  test "admission rejects enqueue deferred until after commit" do
+    original_setting = Workflows::AdmissionWorkflow.enqueue_after_transaction_commit
+    Workflows::AdmissionWorkflow.enqueue_after_transaction_commit = true
+    request = enqueue_request(["manual:manual"])
+
+    error = assert_raises(ArgumentError) { perform_next }
+
+    assert_includes error.message, "immediate Solid Queue enqueue"
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+    assert_not R3x::Workflow::Admission.exists?(workflow_job_id: request.workflow_job_id)
+  ensure
+    Workflows::AdmissionWorkflow.enqueue_after_transaction_commit = original_setting
+  end
+
+  test "admission rejects a workflow using another queue adapter" do
+    Workflows::AdmissionWorkflow.queue_adapter = :test
+    request = enqueue_request(["manual:manual"])
+
+    error = assert_raises(ArgumentError) { perform_next }
+
+    assert_includes error.message, "immediate Solid Queue enqueue"
+    assert_equal "failed", request.reload.status
+    assert_empty Workflows::AdmissionWorkflow.queue_adapter.enqueued_jobs
+    assert_not R3x::Workflow::Admission.exists?(workflow_job_id: request.workflow_job_id)
+
+    Workflows::AdmissionWorkflow.queue_adapter = :solid_queue
+    request.reload.failed_execution.retry
+    perform_next
+
+    assert_predicate request.reload.finished_at, :present?
+    assert_equal request.workflow_job_id, workflow_jobs.sole.active_job_id
+  end
+
   test "each request identifies its workflow before admission and across continuation" do
     requests = 2.times.map { enqueue_request(["manual:manual"]) }
     workflow_job_ids = requests.map(&:workflow_job_id)
@@ -143,6 +244,7 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
     assert_includes error.message, "aborted or discarded"
     assert_equal "failed", request.reload.status
     assert_empty workflow_jobs
+    assert_not R3x::Workflow::Admission.exists?(workflow_job_id: request.workflow_job_id)
   end
 
   test "discarded concurrency conflicts remain visible as failed requests" do
@@ -156,14 +258,15 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
     assert_includes error.message, "aborted or discarded"
     assert_equal "failed", rejected_request.reload.status
     assert_equal 1, workflow_jobs.count
+    assert_not R3x::Workflow::Admission.exists?(workflow_job_id: rejected_request.workflow_job_id)
   ensure
     Workflows::AdmissionWorkflow.concurrency_on_conflict = :block
   end
 
   private
 
-  def enqueue_request(arguments, class_name: Workflows::AdmissionWorkflow.name)
-    request_id = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name:, arguments:, queue_name: "default", priority: 0)
+  def enqueue_request(arguments, class_name: Workflows::AdmissionWorkflow.name, queue_name: "default", priority: 0)
+    request_id = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name:, arguments:, queue_name:, priority:)
     Dashboard::EnqueueRequest.find(request_id)
   end
 
