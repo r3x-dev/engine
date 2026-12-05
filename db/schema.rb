@@ -10,7 +10,15 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_03_101652) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_190000) do
+  create_table "r3x_workflow_deliveries", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "key", null: false
+    t.json "response"
+    t.datetime "updated_at", null: false
+    t.index ["key"], name: "index_r3x_workflow_deliveries_on_key", unique: true
+  end
+
   create_table "solid_cache_entries", force: :cascade do |t|
     t.integer "byte_size", null: false
     t.datetime "created_at", null: false
