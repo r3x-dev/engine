@@ -29,44 +29,31 @@
   if (!tracker) return
 
   const message = tracker.querySelector("[data-r3x-run-tracking-message]")
-  const schedule = () => setTimeout(refresh, 3000)
-
-  async function refresh() {
-    if (document.hidden) {
-      schedule()
-      return
-    }
-
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 30000)
-
-    try {
-      const response = await fetch(tracker.dataset.r3xRunTrackingUrl, {
-        signal: controller.signal,
-        cache: "no-store",
-        headers: { "Accept": "application/json" }
-      })
-      if (!response.ok) throw new Error(`Status check failed: ${response.status}`)
-      const state = await response.json()
+  r3xDashboardPoll({
+    interval: () => 3000,
+    request: (signal) => fetch(tracker.dataset.r3xRunTrackingUrl, {
+      signal,
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    }),
+    read: (response) => response.json(),
+    onResult: (state) => {
+      if (typeof state?.status !== "string" || !state.status || (state.run_url != null && typeof state.run_url !== "string")) {
+        throw new Error("Invalid run status")
+      }
 
       if (state.run_url) {
         window.location.replace(state.run_url)
-        return
+        return false
       }
       if (state.status !== tracker.dataset.r3xRunStatus) {
         window.location.reload()
-        return
+        return false
       }
       message.textContent = "Updates automatically."
-    } catch (_) {
-      message.textContent = "Could not update status. Retrying…"
-    } finally {
-      clearTimeout(timeout)
-    }
-
-    schedule()
-  }
-
-  schedule()
+    },
+    onError: () => { message.textContent = "Could not update status. Retrying…" },
+    onResume: () => { message.textContent = "Updates automatically." }
+  })
 })()
 </script>
