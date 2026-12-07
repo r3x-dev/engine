@@ -69,7 +69,7 @@ group :development, :test do
 end
 
 group :development do
-  gem "rails-ai-context", "5.39.1", require: false
+  gem "rails-ai-context", "5.39.2", require: false
 end
 
 group :test do
