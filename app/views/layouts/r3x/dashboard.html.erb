@@ -410,6 +410,14 @@
         margin: 0;
       }
 
+      .overview-recent-runs {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .overview-recent-runs-list {
+        display: none;
+      }
+
       .table-wrap {
         overflow-x: auto;
       }
@@ -793,6 +801,33 @@
         .actions,
         form.filters {
           width: 100%;
+        }
+
+        .overview-recent-runs-table {
+          display: none;
+        }
+
+        .overview-recent-runs-list {
+          display: grid;
+          gap: 8px;
+          list-style: none;
+          margin: 0;
+          padding: 0;
+        }
+
+        .overview-recent-run-link {
+          display: grid;
+          gap: 6px;
+          padding: 12px;
+          border: 1px solid var(--line);
+          border-radius: 6px;
+          background: var(--panel-subtle);
+          text-decoration: none;
+          overflow-wrap: anywhere;
+        }
+
+        .overview-recent-run-title {
+          text-decoration: underline;
         }
 
         .nav a,
