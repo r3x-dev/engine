@@ -186,7 +186,10 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "/workflows/test_workflow"
     assert_includes response.body, "Latest failure"
     assert_includes response.body, "/workflow-runs/#{failed_job.id}"
-    assert_select ".overview-needs-attention-card form[action=?][method=post] button", "/workflow-runs/#{failed_job.id}/rerun", text: /Rerun/
+    assert_select ".overview-needs-attention-card .run-heading + .rerun-action" do
+      assert_select "form[action=?][method=post] button", "/workflow-runs/#{failed_job.id}/rerun", text: /Rerun from start/
+      assert_select "p", text: "Uses the same inputs. Completed steps may run again."
+    end
   end
 
   test "root overview formats structured failure details instead of dumping raw hash text" do
@@ -534,7 +537,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
     get "/workflow-runs/#{failed.id}"
 
-    assert_select "form[action=?][method=post] button", "/workflow-runs/#{failed.id}/rerun", text: /Rerun/
+    assert_select "form[action=?][method=post] button", "/workflow-runs/#{failed.id}/rerun", text: /Rerun from start/
 
     assert_difference -> { Dashboard::EnqueueRequest.for_workflow([workflow.name]).count }, 1 do
       post "/workflow-runs/#{failed.id}/rerun", params: { trigger_key: "manual:retry" }

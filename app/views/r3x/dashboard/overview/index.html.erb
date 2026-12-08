@@ -41,6 +41,10 @@
               <%= dashboard_health_pill(workflow[:health]) %>
             </div>
 
+            <% if workflow.dig(:last_run, :status) == "failed" %>
+              <%= render "r3x/dashboard/workflow_runs/rerun", run: workflow[:last_run] %>
+            <% end %>
+
             <% if error.present? %>
               <section class="failure-summary overview-error-panel">
                 <div class="overview-error-header">
@@ -74,7 +78,6 @@
 
           <div class="actions">
             <% if workflow[:last_run].present? && workflow[:last_run][:status] == "failed" %>
-              <%= render "r3x/dashboard/workflow_runs/rerun", run: workflow[:last_run] %>
               <%= link_to "Latest failure", workflow_run_path(workflow[:last_run][:job_id]), class: "button subtle" %>
             <% end %>
             <%= link_to "Open workflow", workflow_path(workflow[:workflow_key]), class: "button subtle" %>
