@@ -73,10 +73,11 @@
           </div>
 
           <div class="actions">
-            <%= link_to "Open workflow", workflow_path(workflow[:workflow_key]), class: "button subtle" %>
             <% if workflow[:last_run].present? && workflow[:last_run][:status] == "failed" %>
+              <%= render "r3x/dashboard/workflow_runs/rerun", run: workflow[:last_run] %>
               <%= link_to "Latest failure", workflow_run_path(workflow[:last_run][:job_id]), class: "button subtle" %>
             <% end %>
+            <%= link_to "Open workflow", workflow_path(workflow[:workflow_key]), class: "button subtle" %>
           </div>
         </article>
       <% end %>

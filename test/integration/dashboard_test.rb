@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../fixtures/workflows/admission_workflow/workflow"
 
 class DashboardTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
@@ -185,6 +186,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "/workflows/test_workflow"
     assert_includes response.body, "Latest failure"
     assert_includes response.body, "/workflow-runs/#{failed_job.id}"
+    assert_select ".overview-needs-attention-card form[action=?][method=post] button", "/workflow-runs/#{failed_job.id}/rerun", text: /Rerun/
   end
 
   test "root overview formats structured failure details instead of dumping raw hash text" do
@@ -492,7 +494,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_match(/<dt>Scheduled<\/dt>\s*<dd><time[^>]*>\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2}/, response.body)
   end
 
-  test "workflow run detail does not show rerun action" do
+  test "successful workflow run detail does not show rerun action" do
     get "/workflow-runs/#{@job.id}"
 
     assert_response :success
@@ -500,10 +502,68 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "/workflow-runs/#{@job.id}/rerun"
   end
 
-  test "workflow run rerun route no longer exists" do
-    post "/workflow-runs/#{@job.id}/rerun"
+  test "only a failed workflow run can be rerun and only by POST" do
+    failed_job = create_dashboard_workflow(workflow_key: "failed_workflow", trigger_key: @trigger, run_status: "failed", recorded_at: Time.current)
+    running_job = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger])
+    claim_job!(running_job)
 
-    assert_response :not_found
+    assert_no_difference -> { Dashboard::EnqueueRequest.count } do
+      [@job.id, running_job.id, 0].each do |id|
+        post "/workflow-runs/#{id}/rerun"
+
+        assert_response :not_found
+      end
+
+      get "/workflow-runs/#{failed_job.id}/rerun"
+
+      assert_response :not_found
+    end
+  end
+
+  test "rerun starts a new workflow through the worker with its original inputs" do
+    workflow = Workflows::AdmissionWorkflow
+    previous_adapter = workflow.queue_adapter
+    workflow.queue_adapter = :solid_queue
+    original_input = ["manual:manual", { trigger_payload: { "partition" => "original", "date" => Date.new(2026, 4, 23) } }]
+    workflow_job_id = SecureRandom.uuid
+    original = DashboardJobRows.create_job!(job_class_name: workflow.name, arguments: original_input, queue_name: "replay", priority: 2,
+      active_job_id: workflow_job_id, created_at: 5.minutes.ago, finished_at: 4.minutes.ago)
+    failed = DashboardJobRows.create_job!(job_class_name: workflow.name, arguments: ["manual:retry"],
+      active_job_id: workflow_job_id, created_at: 3.minutes.ago)
+    SolidQueue::FailedExecution.create!(job_id: failed.id, error: "boom", created_at: 30.seconds.ago)
+
+    get "/workflow-runs/#{failed.id}"
+
+    assert_select "form[action=?][method=post] button", "/workflow-runs/#{failed.id}/rerun", text: /Rerun/
+
+    assert_difference -> { Dashboard::EnqueueRequest.for_workflow([workflow.name]).count }, 1 do
+      post "/workflow-runs/#{failed.id}/rerun", params: { trigger_key: "manual:retry" }
+    end
+
+    request = Dashboard::EnqueueRequest.for_workflow([workflow.name]).sole
+
+    assert_response :see_other
+    assert_redirected_to "/workflows/admission_workflow/run-requests/#{request.id}"
+    assert_not_equal workflow_job_id, request.workflow_job_id
+
+    follow_redirect!
+
+    assert_includes response.body, "Waiting for worker"
+    ActiveJob::Base.execute(request.arguments)
+    new_run = request.workflow_run
+
+    assert_equal original_input, ActiveJob::Arguments.deserialize(new_run.arguments.fetch("arguments"))
+    assert_equal "replay", new_run.queue_name
+    assert_equal 2, new_run.priority
+    assert_equal 0, new_run.resumptions
+    assert_predicate original.reload, :finished_at?
+    assert_equal "failed", Dashboard::Run.find(failed.id).status
+
+    get "/workflows/admission_workflow/run-requests/#{request.id}"
+
+    assert_redirected_to "/workflow-runs/#{new_run.id}"
+  ensure
+    workflow.queue_adapter = previous_adapter
   end
 
   test "workflow run detail renders compact log messages without repeated correlation tags" do

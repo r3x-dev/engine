@@ -8,6 +8,7 @@ Rails.application.routes.draw do
       post :runs, on: :member, to: "workflow_runs#create", as: :runs
     end
     resources :workflow_runs, only: %i[ index show ], path: "workflow-runs" do
+      post :rerun, on: :member
       resource :logs, only: :show, controller: "workflow_run_logs"
     end
     get "workflows/:workflow_key/run-requests/:id", to: "workflow_run_requests#show", as: :workflow_run_request

@@ -191,6 +191,8 @@ Run now opens a waiting page and follows that request's workflow run automatical
 showing its status and optional live logs. Status updates do not depend on the log
 provider. The workflow page keeps request history in technical details and surfaces
 admission errors separately; an admitted request is not a successful workflow run.
+Rerun on a failed run starts a **new run from the beginning** with the original
+trigger and inputs. It does not resume a saved step or undo previous deliveries.
 Requests reserve their workflow's Active Job ID before admission so concurrent
 starts, retries and continuations remain associated with the correct run.
 Requests are not automatically retried.

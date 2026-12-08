@@ -40,6 +40,18 @@ module R3x
           }
         end
 
+        def rerun_options
+          raise KeyError, "Workflow run is not failed" unless status == "failed"
+
+          {
+            workflow_key:,
+            class_name: first_job.class_name,
+            arguments: first_job.arguments.fetch("arguments"),
+            queue_name: first_job.queue_name,
+            priority: first_job.priority,
+          }
+        end
+
         private
 
         attr_reader :jobs, :known_workflow, :recurring_task, :workflow_key

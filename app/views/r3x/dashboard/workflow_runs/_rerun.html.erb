@@ -1,0 +1,3 @@
+<%= button_to dashboard_icon_label(:launch, "Rerun"), rerun_workflow_run_path(run.fetch(:job_id)),
+              class: "button success",
+              form: { class: "rerun-form", data: { r3x_run_now: true } } %>
