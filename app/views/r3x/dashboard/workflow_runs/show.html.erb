@@ -38,6 +38,11 @@
     </div>
     <p>Run <code><%= @run[:job_id] %></code></p>
   </div>
+  <% if @run[:status] == "failed" %>
+    <div class="actions">
+      <%= render "r3x/dashboard/workflow_runs/rerun", run: @run %>
+    </div>
+  <% end %>
 </section>
 
 <% unless %w[finished failed].include?(@run[:status]) %>

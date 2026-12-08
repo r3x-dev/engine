@@ -1,0 +1,7 @@
+<% description_id = "rerun-note-#{run.fetch(:job_id)}" %>
+<div class="rerun-action">
+  <%= button_to dashboard_icon_label(:launch, "Rerun from start"), rerun_workflow_run_path(run.fetch(:job_id)),
+                class: "button success", aria: { describedby: description_id },
+                form: { class: "rerun-form", data: { r3x_run_now: true } } %>
+  <p class="meta" id="<%= description_id %>">Uses the same inputs. Completed steps may run again.</p>
+</div>
