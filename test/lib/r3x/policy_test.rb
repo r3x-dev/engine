@@ -4,16 +4,8 @@ require "test_helper"
 
 module R3x
   class PolicyTest < ActiveSupport::TestCase
-    setup do
-      @original_global = ENV.delete("R3X_DRY_RUN")
-      @original_gmail = ENV.delete("R3X_GMAIL_DRY_RUN")
-      @original_skip_cache = ENV.delete("R3X_SKIP_CACHE")
-    end
-
-    teardown do
-      ENV["R3X_DRY_RUN"] = @original_global
-      ENV["R3X_GMAIL_DRY_RUN"] = @original_gmail
-      ENV["R3X_SKIP_CACHE"] = @original_skip_cache
+    def run
+      with_env("R3X_DRY_RUN" => nil, "R3X_GMAIL_DRY_RUN" => nil, "R3X_SKIP_CACHE" => nil) { super }
     end
 
     test "defaults to dry run in test environment" do
@@ -92,12 +84,14 @@ module R3x
     end
 
     test "rejects invalid global boolean even with per-feature real mode" do
-      with_env("R3X_DRY_RUN" => "maybe", "R3X_GMAIL_DRY_RUN" => "false") do
-        error = assert_raises(ArgumentError) do
-          Policy.dry_run_for(:gmail)
-        end
+      ["maybe", " false "].each do |value|
+        with_env("R3X_DRY_RUN" => value, "R3X_GMAIL_DRY_RUN" => "false") do
+          error = assert_raises(ArgumentError) do
+            Policy.dry_run_for(:gmail)
+          end
 
-        assert_equal 'Invalid boolean for R3X_DRY_RUN: "maybe"', error.message
+          assert_equal "Invalid boolean for R3X_DRY_RUN: #{value.inspect}", error.message
+        end
       end
     end
 
@@ -164,28 +158,6 @@ module R3x
 
       with_env("R3X_SKIP_CACHE" => "true") do
         assert_predicate Policy, :skip_cache?
-      end
-    end
-
-    private
-
-    def with_env(values)
-      old_values = {}
-
-      values.each do |key, value|
-        old_values[key] = ENV[key]
-
-        if value.nil?
-          ENV.delete(key)
-        else
-          ENV[key] = value
-        end
-      end
-
-      yield
-    ensure
-      old_values.each do |key, value|
-        ENV[key] = value
       end
     end
   end

@@ -4,12 +4,8 @@ source "https://rubygems.org"
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
 gem "rails", "~> 8.1.2"
-# Use sqlite3 as the database for Active Record
-gem "sqlite3", ">= 2.1"
-# Use PostgreSQL as an alternative database adapter
+# Use PostgreSQL as the database for Active Record
 gem "pg", "~> 1.1"
-# Use the Puma web server [https://github.com/puma/puma]
-gem "puma", ">= 5.0"
 
 # HTTP client
 gem "httpx"
@@ -27,9 +23,6 @@ gem "rss", require: false
 gem "ruby_llm", require: false
 gem "schematist", require: false
 
-# Google Translate API
-gem "google-cloud-translate", require: false
-
 # Google OAuth and API integration
 gem "googleauth", require: false
 gem "google-apis-calendar_v3", require: false
@@ -45,8 +38,9 @@ gem "solid_queue"
 gem "highline", require: false
 
 group :web do
-  # Solid Queue dashboard
-  gem "solid_queue-flightdeck"
+  # Use the Puma web server [https://github.com/puma/puma]
+  gem "puma", ">= 5.0"
+
   gem "heroicon"
 end
 
@@ -75,7 +69,7 @@ group :development, :test do
 end
 
 group :development do
-  gem "rails-ai-context", "5.39.1", require: false
+  gem "rails-ai-context", "5.39.2", require: false
 end
 
 group :test do

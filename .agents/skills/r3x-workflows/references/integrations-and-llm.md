@@ -11,13 +11,14 @@ Use `ctx.client.*` for existing integrations. Shared clients own protocol, trans
 authentication and provider errors; packs own tool choices, payload schemas and
 interpretation. Resolve credentials through env-name references, not raw secret
 objects. Keep heavy integrations lazy using the existing GemLoader policy.
+For engine clients (`app/lib/r3x/client/`), gem lazy loading, HTTP redirect policy,
+and JSON Schema validation, read
+[Ruby and Rails](../../r3x-ruby/SKILL.md#clients-gems-http-and-json).
 
 For HTTP, reuse one `ctx.client.http` outside a loop; the factory returns a fresh
 client each time. Use `ctx.client.persistent_http(...) { |http| ... }` only for a
 controlled scope with a measured connection-reuse benefit. Do not add persistence
-options to thin clients speculatively. [HTTP client](../../../../app/lib/r3x/client/http.rb)
-redirects follow HTTPX policy: at most three hops, no HTTPS-to-HTTP downgrade, and no
-forwarding Authorization to another origin. Use `json:` / `response.json` at
+options to thin clients speculatively. Use `json:` / `response.json` at
 the HTTPX boundary and MultiJSON for other JSON work; propagate transport failures.
 For URL parsing, normalization, or query parameter and anchor cleaning on external
 links, prefer `Addressable::URI` (`uri.query_values`, `uri.normalize`) over stdlib `URI`.

@@ -16,9 +16,7 @@ module Dashboard
     end
 
     def enqueue!
-      enqueued_job = SolidQueue::Job.enqueue(request_job)
-
-      Dashboard::EnqueueRequest.find(enqueued_job.id)
+      SolidQueue::Job.enqueue(request_job).id
     rescue ActiveJob::SerializationError, ActiveRecord::ActiveRecordError, SolidQueue::Job::EnqueueError => e
       logger.error(
         "Dashboard direct enqueue failed class_name=#{class_name} " \
@@ -26,7 +24,7 @@ module Dashboard
         "error_class=#{e.class} error_message=#{e.message}",
       )
 
-      raise Dashboard::Run::EnqueueError, "Direct workflow enqueue failed for #{class_name}: #{e.message}"
+      raise Dashboard::Run::EnqueueError, "Direct workflow enqueue failed"
     end
 
     private

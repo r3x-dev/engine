@@ -15,7 +15,7 @@ module R3x
       end
 
       def client
-        @client ||= Client
+        Client
       end
 
       def durable_set(name = :default, ttl: DurableSet::DEFAULT_TTL)

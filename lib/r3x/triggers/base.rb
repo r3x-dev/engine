@@ -20,7 +20,11 @@ module R3x
       end
 
       def manual?
-        type == :manual
+        false
+      end
+
+      def schedule?
+        false
       end
 
       def unique_key

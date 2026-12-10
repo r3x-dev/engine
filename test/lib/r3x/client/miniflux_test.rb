@@ -35,7 +35,7 @@ module R3x
             Miniflux.new(url_env: "FEED_READER_URL", api_key_env: "MINIFLUX_API_KEY")
           end
 
-          assert_equal "Key 'FEED_READER_URL' must be 'MINIFLUX_URL' or start with 'MINIFLUX_URL_'", error.message
+          assert_equal "Env key must be 'MINIFLUX_URL' or start with 'MINIFLUX_URL_'", error.message
         end
       end
 
@@ -45,7 +45,7 @@ module R3x
             Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "FEED_READER_API_KEY")
           end
 
-          assert_equal "Key 'FEED_READER_API_KEY' must be 'MINIFLUX_API_KEY' or start with 'MINIFLUX_API_KEY_'", error.message
+          assert_equal "Env key must be 'MINIFLUX_API_KEY' or start with 'MINIFLUX_API_KEY_'", error.message
         end
       end
 
@@ -58,27 +58,12 @@ module R3x
         })
 
         result = with_client_env do
-          Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY").entries
+          Miniflux.new.entries
         end
 
         assert_equal 1, result["total"]
         assert_equal "Hello", result.dig("entries", 0, "title")
         assert_equal "preserved", result["upstream_field"]
-      end
-
-      test "entries uses default env names without constructor arguments" do
-        stub_entries_request("/v1/entries", query: {
-          "status"    => "unread",
-          "limit"     => "20",
-          "order"     => "published_at",
-          "direction" => "desc",
-        })
-
-        result = with_client_env do
-          Miniflux.new.entries
-        end
-
-        assert_equal 1, result["total"]
       end
 
       test "entries supports custom env names with miniflux prefixes" do
@@ -336,25 +321,21 @@ module R3x
       end
 
       test "update_entries rejects empty ids" do
-        error = assert_raises(ArgumentError) do
-          with_client_env do
-            Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
-              .update_entries(entry_ids: [], status: "read")
-          end
-        end
+        with_client_env do
+          client = Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
+          error = assert_raises(ArgumentError) { client.update_entries(entry_ids: [], status: "read") }
 
-        assert_equal "entry_ids must not be empty", error.message
+          assert_equal "entry_ids must not be empty", error.message
+        end
       end
 
       test "update_entries requires an update" do
-        error = assert_raises(ArgumentError) do
-          with_client_env do
-            Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
-              .update_entries(entry_ids: [123])
-          end
-        end
+        with_client_env do
+          client = Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
+          error = assert_raises(ArgumentError) { client.update_entries(entry_ids: [123]) }
 
-        assert_equal "status or starred is required", error.message
+          assert_equal "status or starred is required", error.message
+        end
       end
 
       test "context client builds miniflux client" do
@@ -416,14 +397,6 @@ module R3x
           "MINIFLUX_API_KEY" => "api-key",
           &
         )
-      end
-
-      def with_env(hash)
-        originals = hash.each_with_object({}) { |(key, _), memo| memo[key] = ENV[key] }
-        hash.each { |key, value| ENV[key] = value }
-        yield
-      ensure
-        originals.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
       end
     end
   end

@@ -41,6 +41,10 @@
               <%= dashboard_health_pill(workflow[:health]) %>
             </div>
 
+            <% if workflow.dig(:last_run, :status) == "failed" %>
+              <%= render "r3x/dashboard/workflow_runs/rerun", run: workflow[:last_run] %>
+            <% end %>
+
             <% if error.present? %>
               <section class="failure-summary overview-error-panel">
                 <div class="overview-error-header">
@@ -73,10 +77,10 @@
           </div>
 
           <div class="actions">
-            <%= link_to "Open workflow", workflow_path(workflow[:workflow_key]), class: "button subtle" %>
             <% if workflow[:last_run].present? && workflow[:last_run][:status] == "failed" %>
               <%= link_to "Latest failure", workflow_run_path(workflow[:last_run][:job_id]), class: "button subtle" %>
             <% end %>
+            <%= link_to "Open workflow", workflow_path(workflow[:workflow_key]), class: "button subtle" %>
           </div>
         </article>
       <% end %>
@@ -84,7 +88,7 @@
   <% end %>
 </section>
 
-<section class="panel stack panel-spaced">
+<section class="panel stack panel-spaced overview-recent-runs">
   <div class="page-header">
     <div>
       <h3 class="section-title">Recent runs</h3>
@@ -96,10 +100,25 @@
     </div>
   </div>
 
-  <div class="overview-recent-runs-table">
-    <%= render "r3x/dashboard/workflow_runs/table",
-               runs: @recent_runs,
-               columns: %i[workflow result observed trigger open],
-               empty_message: "No recent workflow runs are visible yet." %>
-  </div>
+  <% if @recent_runs.empty? %>
+    <div class="empty">No recent workflow runs are visible yet.</div>
+  <% else %>
+    <div class="overview-recent-runs-table">
+      <%= render "r3x/dashboard/workflow_runs/table", runs: @recent_runs %>
+    </div>
+
+    <ul class="overview-recent-runs-list" role="list">
+      <% @recent_runs.each do |run| %>
+        <li>
+          <%= link_to workflow_run_path(run[:job_id]), class: "overview-recent-run-link" do %>
+            <strong class="overview-recent-run-title"><%= run[:workflow_title] %></strong>
+            <span class="pill-row">
+              <%= dashboard_status_pill(run[:status], error: run[:error]) %>
+              <span class="meta"><%= dashboard_timestamp(run[:recorded_at]) %></span>
+            </span>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
 </section>

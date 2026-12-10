@@ -12,16 +12,18 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
   end
 
   test "web enqueue persists an admission request without resolving the workflow class" do
-    request = nil
+    request_id = nil
 
     assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
-      request = Dashboard::DirectWorkflowEnqueuer.enqueue!(
+      request_id = Dashboard::DirectWorkflowEnqueuer.enqueue!(
         class_name: "Workflows::NotMounted",
         arguments: ["scheduled", { "trigger_payload" => { "id" => "42" }, "_aj_symbol_keys" => ["trigger_payload"] }],
         queue_name: "critical",
         priority: 7,
       )
     end
+
+    request = Dashboard::EnqueueRequest.find(request_id)
 
     assert_equal "critical", request.queue_name
     assert_equal 7, request.priority
@@ -30,14 +32,15 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
   end
 
   test "request query filters targets before its history limit and excludes ordinary jobs" do
-    request = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: "Workflows::NotMounted", arguments: [], queue_name: "default", priority: 0)
+    request_id = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: "Workflows::NotMounted", arguments: [], queue_name: "default", priority: 0)
     12.times do
       Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: "Workflows::Unrelated", arguments: [], queue_name: "default", priority: 0)
     end
+    DashboardJobRows.create_job!(job_class_name: "OrdinaryJob", arguments: ["Workflows::NotMounted"])
 
     matching = Dashboard::EnqueueRequest.for_workflow(["Workflows::NotMounted"]).order(id: :desc).limit(10)
 
-    assert_equal [request.id], matching.pluck(:id)
+    assert_equal [request_id], matching.pluck(:id)
     assert_empty Dashboard::Run.direct_workflows
     assert_empty R3x::Dashboard::Workflow::Catalog.new.workflow_keys
     assert_empty R3x::Dashboard::Workflow::Runs.new.all

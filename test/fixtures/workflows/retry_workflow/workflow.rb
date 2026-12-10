@@ -6,7 +6,9 @@ module Workflows
 
     retry_on Timeout::Error, wait: 3.seconds, attempts: 2, jitter: 0
 
-    def self.failures = 1
+    def self.failures
+      1
+    end
 
     def run
       EXECUTIONS << executions

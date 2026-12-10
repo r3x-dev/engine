@@ -51,46 +51,40 @@ module R3x
     end
 
     test "trigger :schedule accepts valid cron expression" do
-      original_timezone = ENV["R3X_TIMEZONE"]
-      ENV.delete("R3X_TIMEZONE")
-
-      klass = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Test"
+      with_env("R3X_TIMEZONE" => nil) do
+        klass = Class.new(R3x::Workflow::Base) do
+          def self.name
+            "Test"
+          end
+          trigger :schedule, cron: "0 13 * * *"
         end
-        trigger :schedule, cron: "0 13 * * *"
+
+        schedule = klass.schedulable_triggers.first
+
+        assert schedule
+        assert_equal :schedule, schedule.type
+        assert_equal "0 13 * * *", schedule.cron
+        assert_nil schedule.timezone
+        assert_equal "0 13 * * *", schedule.schedule
       end
-
-      schedule = klass.schedulable_triggers.first
-
-      assert schedule
-      assert_equal :schedule, schedule.type
-      assert_equal "0 13 * * *", schedule.cron
-      assert_nil schedule.timezone
-      assert_equal "0 13 * * *", schedule.schedule
-    ensure
-      ENV["R3X_TIMEZONE"] = original_timezone
     end
 
     test "trigger :schedule accepts human readable cron" do
-      original_timezone = ENV["R3X_TIMEZONE"]
-      ENV.delete("R3X_TIMEZONE")
-
-      klass = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Test"
+      with_env("R3X_TIMEZONE" => nil) do
+        klass = Class.new(R3x::Workflow::Base) do
+          def self.name
+            "Test"
+          end
+          trigger :schedule, cron: "every day at 13:00"
         end
-        trigger :schedule, cron: "every day at 13:00"
+
+        schedule = klass.schedulable_triggers.first
+
+        assert schedule
+        assert_equal "every day at 13:00", schedule.cron
+        assert_nil schedule.timezone
+        assert_equal "every day at 13:00", schedule.schedule
       end
-
-      schedule = klass.schedulable_triggers.first
-
-      assert schedule
-      assert_equal "every day at 13:00", schedule.cron
-      assert_nil schedule.timezone
-      assert_equal "every day at 13:00", schedule.schedule
-    ensure
-      ENV["R3X_TIMEZONE"] = original_timezone
     end
 
     test "trigger :schedule accepts timezone" do
@@ -126,45 +120,39 @@ module R3x
     end
 
     test "trigger :schedule uses default timezone from env" do
-      original_timezone = ENV["R3X_TIMEZONE"]
-      ENV["R3X_TIMEZONE"] = "UTC"
+      with_env("R3X_TIMEZONE" => "UTC") do
+        klass = Class.new(R3x::Workflow::Base) do
+          def self.name
+            "Test"
+          end
 
-      klass = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Test"
+          trigger :schedule, cron: "0 13 * * *"
         end
 
-        trigger :schedule, cron: "0 13 * * *"
+        schedule = klass.schedulable_triggers.first
+
+        assert schedule
+        assert_equal "UTC", schedule.timezone
+        assert_equal "0 13 * * * UTC", schedule.schedule
       end
-
-      schedule = klass.schedulable_triggers.first
-
-      assert schedule
-      assert_equal "UTC", schedule.timezone
-      assert_equal "0 13 * * * UTC", schedule.schedule
-    ensure
-      ENV["R3X_TIMEZONE"] = original_timezone
     end
 
     test "trigger :schedule uses timezone embedded in cron" do
-      original_timezone = ENV["R3X_TIMEZONE"]
-      ENV["R3X_TIMEZONE"] = "UTC"
+      with_env("R3X_TIMEZONE" => "UTC") do
+        klass = Class.new(R3x::Workflow::Base) do
+          def self.name
+            "Test"
+          end
 
-      klass = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Test"
+          trigger :schedule, cron: "every day at 13:00 Europe/Paris"
         end
 
-        trigger :schedule, cron: "every day at 13:00 Europe/Paris"
+        schedule = klass.schedulable_triggers.first
+
+        assert schedule
+        assert_equal "Europe/Paris", schedule.timezone
+        assert_equal "every day at 13:00 Europe/Paris", schedule.schedule
       end
-
-      schedule = klass.schedulable_triggers.first
-
-      assert schedule
-      assert_equal "Europe/Paris", schedule.timezone
-      assert_equal "every day at 13:00 Europe/Paris", schedule.schedule
-    ensure
-      ENV["R3X_TIMEZONE"] = original_timezone
     end
 
     test "trigger :schedule rejects invalid cron" do
@@ -195,22 +183,19 @@ module R3x
     end
 
     test "trigger :schedule rejects invalid default timezone from env" do
-      original_timezone = ENV["R3X_TIMEZONE"]
-      ENV["R3X_TIMEZONE"] = "Mars/Olympus"
+      with_env("R3X_TIMEZONE" => "Mars/Olympus") do
+        error = assert_raises(ConfigurationError) do
+          Class.new(R3x::Workflow::Base) do
+            def self.name
+              "Test"
+            end
 
-      error = assert_raises(ConfigurationError) do
-        Class.new(R3x::Workflow::Base) do
-          def self.name
-            "Test"
+            trigger :schedule, cron: "0 13 * * *"
           end
-
-          trigger :schedule, cron: "0 13 * * *"
         end
-      end
 
-      assert_includes error.message, "Timezone timezone: 'Mars/Olympus' is not a valid timezone"
-    ensure
-      ENV["R3X_TIMEZONE"] = original_timezone
+        assert_includes error.message, "Timezone timezone: 'Mars/Olympus' is not a valid timezone"
+      end
     end
 
     test "trigger :schedule rejects conflicting timezone option and embedded cron timezone" do
@@ -239,17 +224,6 @@ module R3x
       end
 
       assert_includes error.message, "use either timezone: or a timezone embedded in cron, not both"
-    end
-
-    test "unknown trigger type raises error" do
-      assert_raises(ArgumentError) do
-        Class.new(R3x::Workflow::Base) do
-          def self.name
-            "Test"
-          end
-          trigger :unknown
-        end
-      end
     end
 
     test "triggers returns all registered triggers" do
@@ -297,11 +271,11 @@ module R3x
           def self.name
             "Test"
           end
-          trigger :nonexistent
+          trigger :unknown
         end
       end
 
-      assert_match(/Unknown trigger type: nonexistent/, error.message)
+      assert_match(/Unknown trigger type: unknown/, error.message)
       assert_match(/Supported types:.*:schedule/, error.message)
     end
   end

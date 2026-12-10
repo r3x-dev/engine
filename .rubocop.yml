@@ -38,6 +38,12 @@ Layout/EmptyLinesAroundAccessModifier:
   Enabled: true
   EnforcedStyle: around
 
+Layout/EmptyLineBetweenDefs:
+  Enabled: true
+  EmptyLineBetweenClassDefs: false
+  EmptyLineBetweenModuleDefs: false
+  AllowAdjacentOneLineDefs: false
+
 Style/ItBlockParameter:
   Enabled: true
   EnforcedStyle: allow_single_line
@@ -73,6 +79,13 @@ R3x/PreferR3xEnv:
   Include:
     - 'app/**/*.rb'
     - 'lib/**/*.rb'
+    - 'config/initializers/**/*.rb'
+    - 'config/puma.rb'
+
+R3x/NoSecureFetchInInitialize:
+  Enabled: true
+  Include:
+    - 'app/lib/r3x/client/**/*.rb'
 
 R3x/TopLevelGoogleConstants:
   Enabled: true
@@ -86,10 +99,12 @@ R3x/NoRequireAutoloadedFile:
     - 'lib/**/*.rb'
   AutoloadPaths:
     - 'app/controllers'
+    - 'app/controllers/concerns'
     - 'app/helpers'
     - 'app/jobs'
     - 'app/lib'
     - 'app/models'
+    - 'app/models/concerns'
     - 'lib'
   IgnoredPaths:
     - 'lib/assets'
@@ -107,7 +122,17 @@ R3x/PreferHttpxRaiseForStatus:
     - 'app/**/*.rb'
     - 'lib/**/*.rb'
 
+R3x/AvoidEmptyHttpxOptions:
+  Enabled: true
+  Include:
+    - 'app/lib/r3x/client/**/*.rb'
+
 R3x/NoManualMethodPatchingInTests:
+  Enabled: true
+  Include:
+    - 'test/**/*_test.rb'
+
+ThreadSafety/EnvMutation:
   Enabled: true
   Include:
     - 'test/**/*_test.rb'
@@ -164,11 +189,20 @@ Minitest/MultipleAssertions:
 Style/MutableConstant:
   Enabled: true
 
+Style/EndlessMethod:
+  Enabled: true
+  EnforcedStyle: disallow
+
 Minitest/AssertPredicate:
   Enabled: true
 
 Minitest/RefutePredicate:
   Enabled: true
+
+R3x/AssertNotPredicate:
+  Enabled: true
+  Include:
+    - 'test/**/*_test.rb'
 
 Minitest/AssertRaisesCompoundBody:
   Enabled: true

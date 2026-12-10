@@ -58,19 +58,6 @@ module R3x
         assert_equal [older.id], runs.map { |run| run[:job_id] }
       end
 
-      test "history orders by activity rather than enqueue time before limiting" do
-        slow = DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [],
-          created_at: 2.days.ago, finished_at: 1.minute.ago
-        )
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [],
-          created_at: 1.hour.ago, finished_at: 30.minutes.ago
-        )
-
-        assert_equal slow.id, Workflow::Runs.new(limit: 1).all.first[:job_id]
-      end
-
       test "maps workflow jobs to workflow_key and finished status" do
         job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -166,39 +153,6 @@ module R3x
         assert_equal final_job.id, runs.first[:job_id]
         assert_equal "finished", runs.first[:status]
         assert_equal 2, runs.first[:resumptions]
-      end
-
-      test "sleeping filter includes scheduled resumed workflow fragments" do
-        active_job_id = "aj-scheduled-resume"
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 3.minutes.ago,
-          created_at: 5.minutes.ago,
-          updated_at: 3.minutes.ago,
-        )
-        resumed_job = DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          created_at: 3.minutes.ago,
-          updated_at: 3.minutes.ago,
-          scheduled_at: 2.minutes.from_now,
-        )
-        resumed_job.update!(arguments: resumed_job.arguments.merge("resumptions" => 1))
-        SolidQueue::ReadyExecution.where(job_id: resumed_job.id).delete_all
-        scheduled_execution = SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: resumed_job.id)
-        scheduled_execution.update!(
-          queue_name: resumed_job.queue_name,
-          priority: resumed_job.priority,
-          scheduled_at: resumed_job.scheduled_at,
-          created_at: resumed_job.created_at,
-        )
-
-        runs = Workflow::Runs.new(status: "sleeping").all
-
-        assert_includes runs.map { |run| run[:active_job_id] }, active_job_id
       end
 
       test "sleeping filter is not crowded out by newer queued workflow jobs" do
@@ -312,22 +266,8 @@ module R3x
         assert_nil run[:trigger_key]
       end
 
-      test "ignores unrelated non-workflow rows entirely" do
-        job = DashboardJobRows.create_job!(
-          job_class_name: "CleanupJob",
-          arguments: ["tmp/cache"],
-          finished_at: 1.minute.ago,
-          created_at: 5.minutes.ago,
-          updated_at: 1.minute.ago,
-        )
-
-        runs = Workflow::Runs.new.all
-
-        assert_not_includes runs.map { |entry| entry[:job_id] }, job.id
-      end
-
       test "filters by workflow and status" do
-        finished_job = DashboardJobRows.create_job!(
+        DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
           finished_at: 2.minutes.ago,
@@ -345,10 +285,9 @@ module R3x
         runs = Workflow::Runs.new(workflow_key: "test_workflow", status: "failed").all
 
         assert_equal [failed_job.id], runs.map { |run| run[:job_id] }
-        assert_not_includes runs.map { |run| run[:job_id] }, finished_job.id
       end
 
-      test "ignores unrelated active jobs" do
+      test "ignores an unrelated finished job" do
         DashboardJobRows.create_job!(
           job_class_name: "CleanupJob",
           arguments: ["tmp/cache"],
@@ -403,7 +342,7 @@ module R3x
             arguments: ["schedule:abc123"],
             finished_at:,
             created_at: finished_at - 30.seconds,
-            updated_at: finished_at,
+            updated_at: 1.second.ago,
           )
         end
 

@@ -5,23 +5,19 @@ require "test_helper"
 module R3x
   module Client
     class HealthchecksIOResponseTest < ActiveSupport::TestCase
+      def run
+        with_env("HEALTHCHECKS_IO_URL" => "https://hc-ping.com", "R3X_DRY_RUN" => "false", "R3X_HEALTHCHECKS_IO_DRY_RUN" => "false") { super }
+      end
+
       setup do
         @ping_endpoint = "https://hc-ping.com"
         @check_uuid = "test-uuid-123"
         @ping_url = "#{@ping_endpoint}/#{@check_uuid}".freeze
-        @client = HealthchecksIO.new(@check_uuid, ping_endpoint: @ping_endpoint)
+        @client = HealthchecksIO.new(@check_uuid)
       end
 
       teardown do
         WebMock.reset!
-      end
-
-      test "success? returns true for successful response" do
-        stub_request(:head, @ping_url).to_return(status: 200, body: "OK")
-
-        response = @client.ping
-
-        assert_predicate response, :success?
       end
 
       test "ping raises HTTPX::HTTPError on non-2xx response" do

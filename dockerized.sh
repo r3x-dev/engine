@@ -22,6 +22,7 @@ slug="${project_root##*/}"
 slug="${slug,,}"
 slug="${slug//[^a-z0-9_-]/-}"
 export COMPOSE_PROJECT_NAME="dev-${slug:0:32}-${digest:0:12}"
+export DOCKER_APP_IMAGE="${COMPOSE_PROJECT_NAME}-app"
 export DOCKER_PROJECT_DIR="$project_root"
 export DOCKER_BUNDLE_DIR="$project_root/.bundle/gems"
 export DOCKER_CACHE_DIR="$project_root/.dev/cache"
@@ -59,11 +60,9 @@ if [[ -z "$compose_binary" || ! -x "$compose_binary" ]]; then
 fi
 compose=("$compose_binary" --project-directory "$project_root" --file "$project_root/compose.yaml" --progress quiet)
 
-require_image() {
-  local image
-  image="$("${compose[@]}" config --images "$1")"
-  if ! docker image inspect "$image" >/dev/null; then
-    echo "Image [$image] is missing; run just setup in [$project_root]." >&2
+require_app_image() {
+  if ! docker image inspect "$DOCKER_APP_IMAGE" >/dev/null; then
+    echo "Image [$DOCKER_APP_IMAGE] is missing; run just setup in [$project_root]." >&2
     exit 1
   fi
 }
@@ -81,7 +80,7 @@ case "$1" in
       echo 'up takes no arguments. Use ./dockerized.sh compose ... for explicit Compose administration.' >&2
       exit 2
     fi
-    require_image app
+    require_app_image
     exec "${compose[@]}" up --no-build --pull never --exit-code-from app app
     ;;
   compose)
@@ -89,9 +88,9 @@ case "$1" in
     exec "${compose[@]}" "$@"
     ;;
   *)
-    require_image app
+    require_app_image
     tty_args=()
     if [[ ! -t 0 || ! -t 1 ]]; then tty_args=(-T); fi
-    exec "${compose[@]}" run --pull never --rm --no-deps "${tty_args[@]}" --workdir "$caller_dir" app "$@"
+    exec "${compose[@]}" run --pull never --rm "${tty_args[@]}" --workdir "$caller_dir" app "$@"
     ;;
 esac

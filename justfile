@@ -25,13 +25,6 @@ ci:
   ./dockerized.sh bin/ci
   just test-javascript
 
-test-postgres:
-  #!/usr/bin/env bash
-  set -euo pipefail
-  trap './dockerized.sh compose --profile postgres rm --stop --force postgres' EXIT
-  ./dockerized.sh compose --profile postgres up --no-build --pull never -d --wait postgres
-  ./dockerized.sh env R3X_TEST_DATABASE_URL="postgresql://r3x:r3x@postgres:5432/r3x_test" bin/rails db:test:prepare test
-
 vault_check:
   ./dockerized.sh env R3X_SKIP_VAULT_ENV_LOAD=true bin/rails runner 'puts MultiJSON.generate(R3x::Client::HashiCorpVault.diagnose, pretty: true)'
 
@@ -46,18 +39,13 @@ show_dockerignore:
 	trap 'rm -rf "$test_dir"' 0 1 2 3 15
 	mkdir -p "$test_dir/context"
 
-	docker build --file - --progress=quiet --output "type=local,dest=$test_dir/context" . >/dev/null <<-'EOF'
-	# syntax=docker/dockerfile:1
-	#check=skip=CopyIgnoredFile
-	FROM scratch
-	COPY . /context
-	EOF
+	BUILDKIT_PROGRESS=quiet bash .github/scripts/export_docker_context.sh . "type=local,dest=$test_dir/context" >/dev/null
 
-	find "$test_dir/context/context" \( -type f -o -type l \) -print |
-		sed "s#^$test_dir/context/context/##" |
+	find "$test_dir/context" \( -type f -o -type l \) -print |
+		sed "s#^$test_dir/context/##" |
 		sort > "$test_dir/included"
 
 	cat "$test_dir/included"
 	printf '\n%s\n' '---'
 	printf 'Total files:\t%s\n' "$(wc -l < "$test_dir/included" | awk '{print $1}')"
-	printf 'Total size:\t%s\n' "$(du -sh "$test_dir/context/context" | awk '{print $1}')"
+	printf 'Total size:\t%s\n' "$(du -sh "$test_dir/context" | awk '{print $1}')"

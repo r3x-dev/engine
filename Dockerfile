@@ -1,27 +1,26 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # check=error=true
 
 # Production is the default target; --target test includes workflow test dependencies.
-# Build and run a web-only instance (set SECRET_KEY_BASE in the host environment):
+# Build and run a web-only instance (set SECRET_KEY_BASE and R3X_DATABASE_URL):
 # docker build -t main .
-# docker run --rm -p 3000:3000 --env SECRET_KEY_BASE --name main main ./bin/web
+# docker run --rm -p 3000:3000 --env SECRET_KEY_BASE --env R3X_DATABASE_URL --name main main ./bin/web
 
 # Keep both base digests aligned with this version; the Renovate Ruby workflow updates them.
 # renovate: datasource=docker depName=docker.io/library/ruby versioning=docker
 ARG RUBY_VERSION=4.0.10
+
+# Keep image timestamps independent of the checkout and build time.
+ARG SOURCE_DATE_EPOCH=0
 # Shared build stage for installing gems
-FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:b886121c1a10ed1cc4bc773579fa4122300062a471f8b0c116baa97314013e63 AS build-base
+FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:2c2f82888e7ece5bf24e08f896fe05a30716782e742195f7e17b30d3956027b1 AS build-base
 
 # Rails app lives here
 WORKDIR /rails
 
-# Install packages needed to build gems
-# DHI dev supplies build tools and headers; pkg-config is needed by native gems.
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    rm -f /etc/apt/apt.conf.d/docker-clean && \
-    apt-get update -qq && \
-    apt-get install --no-install-recommends -y pkg-config
+# DHI dev supplies the build tools and headers needed by native gems.
+# Keep APT downloads in the cache mounts when building development tooling.
+RUN rm -f /etc/apt/apt.conf.d/docker-clean
 
 # Set production environment variables.
 ENV RAILS_ENV="production" \
@@ -38,7 +37,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 # Renovate updates the version; checksums come from the matching release.
 # renovate: datasource=github-releases depName=dprint/dprint
-ARG DPRINT_VERSION=0.65.0
+ARG DPRINT_VERSION=0.66.3
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
       amd64) dprint_arch=x86_64 ;; \
@@ -83,18 +82,25 @@ COPY Gemfile Gemfile.lock ./
 
 ENV BUNDLE_WITHOUT="development:test"
 
+# Gem installation can leave varying logs and gemspec permissions.
 RUN bundle install && \
-    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git
+    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git && \
+    find "$BUNDLE_PATH" -type f \( -name gem_make.out -o -name mkmf.log \) -delete && \
+    chmod 0644 "${BUNDLE_PATH}"/ruby/*/specifications/*.gemspec
 
 FROM production-gems AS build
 
-RUN bundle exec bootsnap precompile --gemfile
+ARG SOURCE_DATE_EPOCH
+# Bootsnap stores source mtimes inside its cache records.
+RUN find "$BUNDLE_PATH" -type f -exec touch -m -d "@$SOURCE_DATE_EPOCH" {} + && \
+    bundle exec bootsnap precompile --gemfile
 
 # Copy application code
 COPY . .
 
 # Precompile bootsnap code cache for faster boot
-RUN bundle exec bootsnap precompile app/ lib/ && \
+RUN find app/ lib/ -type f -exec touch -m -d "@$SOURCE_DATE_EPOCH" {} + && \
+    bundle exec bootsnap precompile app/ lib/ && \
     chown -R 1000:1000 log storage tmp
 
 # Install test dependencies separately so they are ready in the published test image.
@@ -104,14 +110,16 @@ ENV BUNDLE_WITHOUT="development:web"
 
 RUN bundle install && \
     bundle clean --force && \
-    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git
+    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache "${BUNDLE_PATH}"/ruby/*/bundler/gems/*/.git && \
+    find "$BUNDLE_PATH" -type f \( -name gem_make.out -o -name mkmf.log \) -delete && \
+    chmod 0644 "${BUNDLE_PATH}"/ruby/*/specifications/*.gemspec
 
 COPY . .
 RUN chown -R 1000:1000 log storage tmp
 
 # Shared runtime for production and workflow tests.
 # Runtime already includes jemalloc, which Ruby uses without LD_PRELOAD.
-FROM dhi.io/ruby:$RUBY_VERSION-debian13@sha256:430685276303636fe6f24a33a64f60517c8d5db4ddfc595bdd4392031542f146 AS runtime
+FROM dhi.io/ruby:$RUBY_VERSION-debian13@sha256:49b6c691bda4f58b66f7fd77f7dc0a214ab98b25928ff3f383c4a6d157c767b0 AS runtime
 
 # The runtime includes Bundler's library but not its executable.
 COPY --from=build-base /usr/bin/bundle /usr/bin/bundle
@@ -126,6 +134,9 @@ ENV RAILS_ENV="production" \
     BUNDLE_AUTO_INSTALL="false" \
     HOME="/tmp"
 
+# Run unprivileged; code and gems stay root-owned.
+USER 1000:1000
+
 FROM runtime AS test
 
 ENV RAILS_ENV="test" \
@@ -135,12 +146,6 @@ ENV RAILS_ENV="test" \
 
 COPY --from=test-build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
 COPY --from=test-build /rails /rails
-
-# Run unprivileged; code and gems stay root-owned.
-USER 1000:1000
-
-ARG GIT_CODE_VERSION=dev
-ENV GIT_CODE_VERSION="${GIT_CODE_VERSION}"
 
 # Pack-owned test scripts are supplied as arguments; no database preparation runs.
 ENTRYPOINT ["bundle", "exec", "ruby"]
@@ -154,11 +159,6 @@ ENV BUNDLE_WITHOUT="development:test"
 # Copy built artifacts: gems, application
 COPY --from=build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
 COPY --from=build /rails /rails
-
-USER 1000:1000
-
-ARG GIT_CODE_VERSION=dev
-ENV GIT_CODE_VERSION="${GIT_CODE_VERSION}"
 
 # Entrypoint prepares the database for web/jobs runtime commands.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]

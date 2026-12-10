@@ -12,14 +12,16 @@ require_relative "support/dashboard_workflow_job"
 require_relative "support/dashboard_test_workflows"
 require_relative "support/vault_test_helpers"
 require_relative "support/test_db_cleanup"
+require_relative "support/test_env_helpers"
 
 WebMock.disable_net_connect!
 
 module ActiveSupport
   class TestCase
+    include TestEnvHelpers
+
     # Add more helper methods to be used by all tests here...
-    # The suite stays serial on purpose: SQLite plus shared Solid Queue tables
-    # produce more lock contention and hangs than speedup under Minitest processes.
+    # The suite stays serial on purpose because tests share Solid Queue tables.
 
     def capture_logged_output
       io = StringIO.new

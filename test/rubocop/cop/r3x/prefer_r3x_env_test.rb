@@ -9,7 +9,7 @@ module RuboCop
     module R3x
       class PreferR3xEnvTest < ActiveSupport::TestCase
         def setup
-          @config = RuboCop::Config.new("R3x/PreferR3xEnv" => { "Enabled" => true })
+          @config = RuboCop::ConfigLoader.load_file(::Rails.root.join(".rubocop.yml").to_s)
         end
 
         def test_env_bracket_with_r3x_key
@@ -65,6 +65,18 @@ module RuboCop
           assert_empty investigate("ENV[name]", "app/lib/r3x/client_examples/example.rb")
         end
 
+        def test_reads_of_application_keys_are_flagged
+          assert_equal 1, investigate('ENV["R3X_FEATURE"]', "config/initializers/example.rb").size
+          assert_equal 1, investigate('ENV.fetch("SOLID_QUEUE_IN_PUMA", "true")', "config/puma.rb").size
+          assert_equal 1, investigate('ENV.fetch("SOLID_QUEUE_IN_PUMA", "true")', "lib/r3x/workflow/entrypoint.rb").size
+        end
+
+        def test_config_reads_of_framework_keys_and_dynamic_keys_are_allowed
+          ['ENV.fetch("RAILS_LOG_LEVEL", "info")', 'ENV["CI"]', "ENV[name]"].each do |source|
+            assert_empty investigate(source, "config/initializers/example.rb"), source
+          end
+        end
+
         private
 
         def assert_offense(source)
@@ -80,8 +92,10 @@ module RuboCop
         end
 
         def investigate(source, path = "app/models/example.rb")
-          processed_source = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f, Rails.root.join(path).to_s)
+          processed_source = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f, ::Rails.root.join(path).to_s)
           cop = PreferR3xEnv.new(@config)
+          return [] unless cop.relevant_file?(processed_source.file_path)
+
           commissioner = RuboCop::Cop::Commissioner.new([cop])
 
           commissioner.investigate(processed_source).offenses

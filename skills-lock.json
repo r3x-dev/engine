@@ -47,18 +47,6 @@
       "skillPath": "skills/merge/SKILL.md",
       "computedHash": "8c4f6e0267641aad5fa5a33463d0b79094b7e7286eae336d33bde60cecd337d9"
     },
-    "open-pr": {
-      "source": "raine/workmux",
-      "sourceType": "github",
-      "skillPath": "skills/open-pr/SKILL.md",
-      "computedHash": "de974230056b990bd8858d17f39f617aa9d9c03b85284025f55649b753b85fcf"
-    },
-    "rails-audit-thoughtbot": {
-      "source": "thoughtbot/rails-audit-thoughtbot",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
-      "computedHash": "01b26a1c223ff0961bb9d63306f39feb3f0fb11e69478ee2556245e63f3095ca"
-    },
     "rebase": {
       "source": "raine/workmux",
       "sourceType": "github",
@@ -82,18 +70,6 @@
       "source": "./.agents/skills/ruby-resource-map",
       "sourceType": "local",
       "computedHash": "a1971040663740e369f297a37a07a89d41dd1916f69f5c18458921c4c8735dc7"
-    },
-    "tech-debt-audit": {
-      "source": "fastruby/tech-debt-skill",
-      "sourceType": "github",
-      "skillPath": ".claude/skills/tech-debt-audit/SKILL.md",
-      "computedHash": "3fbe5dd5156913cc6f7397eebaad57bfb96f09f84069b86a4d99017a0b65ba70"
-    },
-    "workmux": {
-      "source": "raine/workmux",
-      "sourceType": "github",
-      "skillPath": "skills/workmux/SKILL.md",
-      "computedHash": "8cc02827672bb13426b8db946badf0c8009fbbf7609b74dbd8c7f9e94f6be3cb"
     },
     "worktree": {
       "source": "raine/workmux",

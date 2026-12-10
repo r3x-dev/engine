@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../lib/r3x/env"
+
 # This configuration file will be evaluated by Puma. The top-level methods that
 # are invoked here are part of Puma's configuration DSL. For more information
 # about methods provided by the DSL, see https://puma.io/puma/Puma/DSL.html.
@@ -30,7 +32,7 @@
 threads_count = ENV.fetch("RAILS_MAX_THREADS", 3)
 threads threads_count, threads_count
 
-solid_queue_in_puma = ActiveModel::Type::Boolean.new.cast(ENV.fetch("SOLID_QUEUE_IN_PUMA", "true"))
+solid_queue_in_puma = R3x::Env.fetch_boolean("SOLID_QUEUE_IN_PUMA", true)
 
 # Specifies the `port` that Puma will listen on to receive requests; default is 3000.
 port ENV.fetch("PORT", 3000)

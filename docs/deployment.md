@@ -10,8 +10,12 @@ See `docs/environment.md` for the central environment-variable index.
 The Dockerfile uses Docker Hardened Images. Run `docker login dhi.io` before
 building locally. GitHub Actions requires `DHI_USERNAME` and `DHI_TOKEN` secrets
 with read access to the registry. Fork pull requests do not receive these
-secrets, so `docker_validate` fails explicitly for forks while the other CI
-jobs run normally. After reviewing a fork contribution, a maintainer should:
+secrets. On fork pull requests, [`docker_validate`](../.github/workflows/ci.yml)
+compares the Docker build context before and after the PR merge using the
+effective Docker ignore rules. Docker builds are skipped when the context and
+build configuration are unchanged. The separate `lint` job checks YAML on
+forks without DHI credentials. Changes to Docker inputs require validation on a
+trusted branch. For such a contribution, a maintainer should:
 
 1. Create a branch in this repository from the current base and apply the
    reviewed commits. Review all code and build instructions before running it
@@ -26,6 +30,13 @@ jobs run normally. After reviewing a fork contribution, a maintainer should:
 This is a maintainer-enforced procedure unless repository rules require
 `docker_validate` before merging and restrict bypasses.
 
+The `stable` production channel and the `test` workflow runtime follow verified
+default-branch builds. Pin a digest for deployment. Full commit SHA tags and
+build attestations identify the source revision.
+
+GHCR updates the two channel tags in separate writes. If publication fails,
+start a fresh CI run on the current default branch with `publish` enabled.
+
 The image runs as UID/GID 1000. Mounted writable directories must permit that
 user to write, unless the deployment explicitly selects a compatible user and
 group. The runtime image has no shell or package manager.
@@ -34,12 +45,11 @@ group. The runtime image has no shell or package manager.
 
 - `SECRET_KEY_BASE`: required for production runtime processes. Generate with
   `bin/rails secret`.
-- `R3X_DATABASE_URL`: preferred production database URL. `R3X_DATABASE_PATH`
-  remains available for SQLite-style file paths.
-- `R3X_WORKFLOW_PATHS`: one or more workflow pack directories required by jobs processes,
-  `bin/workflow`, and Puma unless it is explicitly web-only. Those processes fail during boot when
-  a configured directory is missing or the catalog contains no
-  `workflow.rb` entrypoints, so a bad mount cannot sweep persisted schedules as stale.
+- `R3X_DATABASE_URL`: required PostgreSQL database URL for production.
+- `R3X_WORKFLOW_PATHS`: required by jobs processes and combined Puma. See
+  [workflow catalog configuration](environment.md#workflow-runtime) for the catalog
+  requirements and CLI commands that use it. Scheduling validates the catalog before
+  updating persisted tasks, so a bad mount cannot sweep them.
 - `SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS`: optional graceful shutdown timeout
   for Solid Queue. Defaults to `900` seconds in production.
 - `R3X_LOG_FORMAT=json` or `plain` (default `plain`): controls app log output
@@ -93,14 +103,18 @@ mount.
 ### Generic Jobs Entrypoint
 
 `bin/jobs` keeps the default Solid Queue CLI behavior. In split Kubernetes
-deployments prefer `bin/jobs-worker` and `bin/jobs-scheduler` so the role is
-encoded in the command and the matching queue config is selected by default.
+deployments prefer `bin/jobs-worker` and `bin/jobs-scheduler` to select the role. Each command
+overrides inherited `SOLID_QUEUE_CONFIG` and `SOLID_QUEUE_SKIP_RECURRING` for that role.
 That is also why the chart should not set `R3X_RUNTIME_PROFILE`: the command
 already chooses the correct runtime profile. `workflow_cli` is only for the
 local/operator `bin/workflow` wrapper and is not something pods should set
 directly.
 
 ## Database Preparation
+
+If an existing installation used SQLite, stop its writers and decide which data
+to transfer to PostgreSQL before upgrading. Keep the SQLite files until the
+required data has been verified in PostgreSQL.
 
 Prepare the database before starting a process that synchronizes recurring tasks.
 `bin/setup` does this for local development, and `bin/docker-entrypoint` runs
@@ -175,8 +189,7 @@ that must boot Rails even when the Vault token is broken.
 
 The dashboard intentionally has no application-level authentication. Keep it on a private network
 or place it behind a trusted authentication proxy such as TinyAuth. Authentication and access policy
-remain deployment concerns so the workflow engine does not grow a second user system. Mission
-Control Jobs keeps its own optional HTTP Basic authentication.
+remain deployment concerns so the workflow engine does not grow a second user system.
 
 Local checks from this repo:
 

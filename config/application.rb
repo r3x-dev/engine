@@ -2,6 +2,7 @@
 
 require_relative "boot"
 require_relative "runtime_profile"
+require_relative "../lib/r3x/env" # Database tasks render database.yml before autoloading is configured.
 
 require "rails"
 require "active_model/railtie"
@@ -32,6 +33,11 @@ module R3x
 
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 8.1
+
+    # Only loads a smaller set of middleware suitable for API only apps.
+    # Middleware like session, flash, cookies can be added back manually.
+    # Skip views, helpers and assets when generating a new resource.
+    config.api_only = true
 
     # Please, add to the `ignore` list any other `lib` subdirectories that
     # do not contain `.rb` files, or that should not be reloaded or eager loaded.
@@ -68,7 +74,6 @@ module R3x
         ActionController::Base.include_all_helpers = false
       end
     else
-      config.api_only = true
       server { R3x::Workflow::Entrypoint.boot_server! }
     end
 
@@ -79,9 +84,5 @@ module R3x
     #
     # config.time_zone = "Central Time (US & Canada)"
     # config.eager_load_paths << Rails.root.join("extras")
-
-    # Only loads a smaller set of middleware suitable for API only apps.
-    # Middleware like session, flash, cookies can be added back manually.
-    # Skip views, helpers and assets when generating a new resource.
   end
 end

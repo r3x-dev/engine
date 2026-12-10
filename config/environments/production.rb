@@ -77,12 +77,12 @@ Rails.application.configure do
   config.solid_queue.clear_finished_jobs_after = 2.weeks
   config.solid_queue.shutdown_timeout = shutdown_timeout_seconds.seconds
 
+  # The dashboard embeds its icon, and Rails routes serve robots.txt.
+  config.public_file_server.enabled = false
+
   unless R3x::RuntimeProfile.headless?
     # Full error reports are disabled.
     config.consider_all_requests_local = false
-
-    # Cache assets for far-future expiry since they are all digest stamped.
-    config.public_file_server.headers = { "cache-control" => "public, max-age=#{1.year.to_i}" }
 
     # Prevent health checks from clogging up the logs.
     config.silence_healthcheck_path = "/up"

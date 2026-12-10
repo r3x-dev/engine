@@ -8,6 +8,10 @@ module R3x
       validate :validate_timezone_sources
       validate :validate_default_timezone, if: :uses_default_timezone?
 
+      def schedule?
+        true
+      end
+
       def initialize(cron: nil, timezone: nil, **options)
         normalized_cron = cron.is_a?(String) ? cron.strip : cron
         normalized_timezone = if timezone.is_a?(String)

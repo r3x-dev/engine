@@ -112,6 +112,10 @@ publish contract. Optional `feed:` selects a slug; omitting it leaves an unassig
 entry visible in the aggregate feed, not a named default. Optional `data_json:`
 adds native JSON alongside HTML. These capabilities do not select required destinations.
 
+For Miniflux, all client write methods are guarded through
+`R3x::Policy.dry_run_for(:miniflux)`; skipped writes return `false`, successful
+writes return `true`, and reads still call the API.
+
 Manually verify required delivery failure, acknowledgment retry and optional-backup
 failure. The first retries only safely transient failures within its budget; the
 second does not resend completed content; the third does not fail the run. Inspect

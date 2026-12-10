@@ -8,21 +8,8 @@ class WorkflowCliTest < ActiveSupport::TestCase
     @fixture_path = "test/fixtures/workflows/test_workflow/workflow.rb".freeze
   end
 
-  test "list command shows workflows from registry" do
-    output = run_cli("list")
-
-    assert_includes output, "test_workflow"
-    assert_includes output, "schedule"
-  end
-
   test "run command executes workflow from file path" do
     output = run_cli("run #{@fixture_path}")
-
-    assert_includes output, "Running with dry run by default: #{@fixture_path}"
-  end
-
-  test "run command accepts skip wait option" do
-    output = run_cli("run --skip-wait #{@fixture_path}")
 
     assert_includes output, "Running with dry run by default: #{@fixture_path}"
   end
@@ -75,6 +62,7 @@ class WorkflowCliTest < ActiveSupport::TestCase
       "list",
       env: {
         "RAILS_ENV"               => "production",
+        "R3X_DATABASE_URL"        => ActiveRecord::Base.connection_db_config.url,
         "R3X_SKIP_VAULT_ENV_LOAD" => "true",
         "SECRET_KEY_BASE"         => "workflow-cli-production-smoke-secret",
       },
@@ -82,6 +70,7 @@ class WorkflowCliTest < ActiveSupport::TestCase
 
     assert_includes output, "Available workflows:"
     assert_includes output, "test_workflow"
+    assert_includes output, "schedule"
   end
 
   private

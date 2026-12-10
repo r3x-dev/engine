@@ -52,7 +52,7 @@ module R3x
 
       def with_cache(force: false, key: nil, ttl: nil, &block)
         if R3x::Policy.skip_cache?
-          logger.info "Skipping cache for #{self.class.name} due to policy"
+          logger.info "Skipping cache due to policy"
 
           return yield
         end

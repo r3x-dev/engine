@@ -18,13 +18,15 @@ module R3x
             headers: { "Content-Type" => "application/json" },
           )
 
-        result = Apify.new(api_key: "test-api-key").run_actor(
-          "example-actor",
-          input: { startUrls: [{ url: "https://example.com" }] },
-          memory: 1024,
-          timeout: 30,
-          unused: nil,
-        )
+        result = with_env("APIFY_API_KEY" => "test-api-key") do
+          Apify.new.run_actor(
+            "example-actor",
+            input: { startUrls: [{ url: "https://example.com" }] },
+            memory: 1024,
+            timeout: 30,
+            unused: nil,
+          )
+        end
 
         assert_equal({ "id" => "run-123" }, result)
 
@@ -47,13 +49,15 @@ module R3x
             headers: { "Content-Type" => "application/json" },
           )
 
-        result = Apify.new(api_key: "test-api-key").run_actor_sync_get_items(
-          "example-actor",
-          input: { query: "ruby" },
-          clean: false,
-          limit: 5,
-          fields: "title",
-        )
+        result = with_env("APIFY_API_KEY" => "test-api-key") do
+          Apify.new.run_actor_sync_get_items(
+            "example-actor",
+            input: { query: "ruby" },
+            clean: false,
+            limit: 5,
+            fields: "title",
+          )
+        end
 
         assert_equal([{ "title" => "Hello" }], result)
 
@@ -68,9 +72,21 @@ module R3x
       end
 
       test "raw exposes configured connection" do
-        client = Apify.new(api_key: "test-api-key")
+        client = with_env("APIFY_API_KEY" => "test-api-key") { Apify.new }
 
         assert_instance_of HTTPX::Session, client.raw
+      end
+
+      test "direct client accepts a named api key env and sends its value" do
+        request = stub_request(:post, "https://api.apify.com/v2/acts/example/runs")
+          .with(headers: { "Authorization" => "Bearer custom-api-key" })
+          .to_return(status: 200, body: '{"data":{"id":"run-123"}}', headers: { "Content-Type" => "application/json" })
+
+        with_env("APIFY_API_KEY_CUSTOM" => "custom-api-key") do
+          assert_equal({ "id" => "run-123" }, Apify.new(api_key_env: "APIFY_API_KEY_CUSTOM").run_actor("example"))
+        end
+
+        assert_requested request
       end
 
       test "context client uses default api key env" do
@@ -95,7 +111,7 @@ module R3x
             R3x::Workflow::Context::Client.apify(api_key_env: "ACTOR_API_KEY")
           end
 
-          assert_equal "Key 'ACTOR_API_KEY' must be 'APIFY_API_KEY' or start with 'APIFY_API_KEY_'", error.message
+          assert_equal "Env key must be 'APIFY_API_KEY' or start with 'APIFY_API_KEY_'", error.message
         end
       end
 
@@ -107,16 +123,6 @@ module R3x
 
           assert_equal "Missing APIFY_API_KEY", error.message
         end
-      end
-
-      private
-
-      def with_env(hash)
-        originals = hash.each_with_object({}) { |(key, _), memo| memo[key] = ENV[key] }
-        hash.each { |key, value| ENV[key] = value }
-        yield
-      ensure
-        originals.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
       end
     end
   end

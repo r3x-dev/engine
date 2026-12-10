@@ -183,7 +183,6 @@ The default web surface is server-rendered and intentionally small:
 - `/` shows the workflow overview and recent runtime state
 - `/workflows` shows workflow health reconstructed from persisted queue data
 - `/workflow-runs` shows recent runs inside the Solid Queue retention window
-- `/ops/jobs` opens Flightdeck for queue inspection and operational actions
 
 Dashboard Run now queues an admission request for a worker that has loaded the
 workflow packs. The worker enqueues the real workflow through Active Job, so its
@@ -192,11 +191,13 @@ Run now opens a waiting page and follows that request's workflow run automatical
 showing its status and optional live logs. Status updates do not depend on the log
 provider. The workflow page keeps request history in technical details and surfaces
 admission errors separately; an admitted request is not a successful workflow run.
+Rerun on a failed run starts a **new run from the beginning** with the original
+trigger and inputs. It does not resume a saved step or undo previous deliveries.
 Requests reserve their workflow's Active Job ID before admission so concurrent
 starts, retries and continuations remain associated with the correct run.
 Requests are not automatically retried.
-Inspect Flightdeck before manually retrying a failed or interrupted request:
-a worker crash after admission can leave an unfinished request even though its
+Check workflow history and worker logs before manually retrying a failed or interrupted
+request. A worker crash after admission can leave an unfinished request even though its
 workflow was queued, so retrying that request can enqueue another run.
 
 Before deploying this request format, pause dashboard run submissions and finish
@@ -263,12 +264,20 @@ Secrets are environment-only in this repo.
 For production, prefer split processes:
 
 - web process: dashboard and HTTP surface
-- worker process: `bin/jobs-worker`
-- scheduler process: `bin/jobs-scheduler`
+- Worker: `bin/jobs-worker` sets `SOLID_QUEUE_CONFIG` to [config/queue.worker.yml](config/queue.worker.yml) and `SOLID_QUEUE_SKIP_RECURRING=true`.
+- Scheduler: `bin/jobs-scheduler` sets `SOLID_QUEUE_CONFIG` to [config/queue.scheduler.yml](config/queue.scheduler.yml) and `SOLID_QUEUE_SKIP_RECURRING=false`.
 
 The generic `bin/jobs` entrypoint keeps the default Solid Queue behavior. The split worker and
 scheduler commands set the internal `jobs` runtime profile before boot, trimming web-only load from
 headless job pods while keeping the operator-facing commands stable.
+
+Solid Queue defaults to `fork`, which isolates its components in separate processes.
+If you scale workers by pod, `SOLID_QUEUE_SUPERVISOR_MODE=async` can reduce memory use
+by running each worker or scheduler pod's queue components in the supervisor process
+with a shared database connection pool. In `async` mode, Solid Queue ignores `JOB_CONCURRENCY`.
+`JOB_THREADS` still sets the worker's thread count. Compare pod memory and test shutdown
+during a job before adopting it.
+See [Solid Queue’s fork and async modes](https://github.com/rails/solid_queue/blob/v1.7.2/README.md#fork-vs-async-mode).
 
 Read [docs/deployment.md](docs/deployment.md) for Kubernetes process layouts, Vault configuration,
 database env vars, and shutdown behavior.
@@ -291,7 +300,7 @@ an empty or missing catalog fails visibly. See [workflow catalogs](#build-your-w
 for catalog ownership. Then run `just up` to start the app at `http://localhost:3000`.
 
 Setup builds the development image, pulls the JavaScript, Dockerfile lint and PostgreSQL images,
-installs the locked gems in `.bundle/gems`, prepares dprint plugins in `.dev/cache`, prepares SQLite,
+installs the locked gems in `.bundle/gems`, prepares dprint plugins in `.dev/cache`, prepares PostgreSQL,
 and configures the pre-commit hook. These dependencies belong to this checkout. Re-run setup after
 changing the development image or deleting caches. Bundler-backed development commands automatically
 install missing locked gems in the project bundle, including when starting the app. Installation
@@ -329,12 +338,12 @@ cd app
 Direct commands preserve their arguments and the caller's directory, including subdirectories.
 Run Rails and workflow commands from the project root so `.env` and relative workflow paths resolve
 consistently; use `just` recipes when working from a subdirectory. A runner invoked from outside its
-own checkout refuses to run. Each worktree gets its own Compose project, gems, caches, SQLite, and
-generated state. The absolute checkout path is the same inside
+own checkout refuses to run. Each worktree gets its own Compose project, PostgreSQL volume, gems,
+caches, and generated state. The absolute checkout path is the same inside
 and outside the container. Shell exports are not automatically forwarded; use the project `.env`
 or `./dockerized.sh env KEY=value COMMAND` for one-off tools. Rails loads `.env` after the container
 entrypoint. For web/jobs variables needed before Rails boot, including `RAILS_ENV` and
-`SECRET_KEY_BASE`, use `./dockerized.sh compose run --rm --no-deps --env KEY=value app bin/web`;
+`SECRET_KEY_BASE`, use `./dockerized.sh compose run --rm --env KEY=value app bin/web`;
 add `--service-ports` and `-b 0.0.0.0` for access from the host. This keeps the runtime command visible
 to the entrypoint so database preparation and production startup checks run. Editor/LSP integration
 is deferred.
@@ -347,8 +356,8 @@ A missing Compose plugin is an explicit prerequisite failure.
 
 Rootless Docker maps the app container's root to the daemon user. Rootful Docker uses the host
 UID/GID; rootful user namespace remapping is rejected because bind mount IDs differ.
-Stop the checkout's containers with `./dockerized.sh compose down` before deleting it. Removing
-the checkout frees its gems and caches; Docker images and build layers require separate cleanup.
+Stop the checkout's containers with `./dockerized.sh compose down` before deleting it. PostgreSQL
+data persists in the worktree's named volume. Removing the checkout frees its gems and caches.
 Ordinary shutdown removes one-off containers; a killed Docker client or host crash can require
 targeted cleanup. Production keeps its separate `/rails` image and entrypoints.
 
@@ -364,13 +373,8 @@ distroless container, with a read-only checkout and networking disabled. For a s
 `just tests test/path/to_test.rb`; Rails selects the test environment.
 Direct Ruby invocations retain the development environment unless explicitly overridden.
 
-SQLite is the default test adapter. To run the same suite against an ephemeral local PostgreSQL container:
-
-```bash
-just test-postgres
-```
-
-The PostgreSQL test service uses temporary storage and publishes no host port.
+Development uses `r3x_development` and Rails tests use `r3x_test` on the same local PostgreSQL
+service. PostgreSQL is reachable inside the Compose project.
 
 Run the project lint/reference checks with:
 

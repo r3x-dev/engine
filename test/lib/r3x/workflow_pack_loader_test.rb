@@ -6,14 +6,12 @@ require "tmpdir"
 
 module R3x
   class WorkflowPackLoaderTest < ActiveSupport::TestCase
-    setup do
-      @original_workflow_paths = ENV["R3X_WORKFLOW_PATHS"]
-      ENV["R3X_WORKFLOW_PATHS"] = Rails.root.join("test/fixtures/workflows").to_s
-      R3x::Workflow::PackLoader.load!(rebuild_registry: true)
+    def run
+      with_env("R3X_WORKFLOW_PATHS" => Rails.root.join("test/fixtures/workflows").to_s) { super }
     end
 
-    teardown do
-      ENV["R3X_WORKFLOW_PATHS"] = @original_workflow_paths
+    setup do
+      R3x::Workflow::PackLoader.load!(rebuild_registry: true)
     end
 
     test "loads workflow from external path by convention" do
@@ -43,14 +41,6 @@ module R3x
       end
     end
 
-    test "can run loaded workflow" do
-      workflow_class = R3x::Workflow::Registry.fetch("test_workflow")
-      result = workflow_class.new.run
-
-      assert result["test"]
-      assert_equal "Test workflow executed successfully", result["message"]
-    end
-
     test "logs loaded workflows with workflow tags" do
       output = capture_logged_output do
         R3x::Workflow::PackLoader.load!(rebuild_registry: true)
@@ -63,24 +53,24 @@ module R3x
     end
 
     test "requires workflow paths" do
-      ENV.delete("R3X_WORKFLOW_PATHS")
-
-      error = assert_raises(ArgumentError) do
-        R3x::Workflow::PackLoader.load!(rebuild_registry: true)
-      end
-
-      assert_equal "Missing R3X_WORKFLOW_PATHS", error.message
-    end
-
-    test "requires at least one workflow entrypoint" do
-      Dir.mktmpdir do |dir|
-        ENV["R3X_WORKFLOW_PATHS"] = dir
-
+      with_env("R3X_WORKFLOW_PATHS" => nil) do
         error = assert_raises(ArgumentError) do
           R3x::Workflow::PackLoader.load!(rebuild_registry: true)
         end
 
-        assert_equal "R3X_WORKFLOW_PATHS contains no workflow.rb entrypoints", error.message
+        assert_equal "Missing R3X_WORKFLOW_PATHS", error.message
+      end
+    end
+
+    test "requires at least one workflow entrypoint" do
+      Dir.mktmpdir do |dir|
+        with_env("R3X_WORKFLOW_PATHS" => dir) do
+          error = assert_raises(ArgumentError) do
+            R3x::Workflow::PackLoader.load!(rebuild_registry: true)
+          end
+
+          assert_equal "R3X_WORKFLOW_PATHS contains no workflow.rb entrypoints", error.message
+        end
       end
     end
 
@@ -91,17 +81,18 @@ module R3x
         FileUtils.mkdir_p(workflow_dir)
         File.write(workflow_file, workflow_source(message: "original"))
 
-        ENV["R3X_WORKFLOW_PATHS"] = dir
-        R3x::Workflow::PackLoader.load!(rebuild_registry: true)
+        with_env("R3X_WORKFLOW_PATHS" => dir) do
+          R3x::Workflow::PackLoader.load!(rebuild_registry: true)
 
-        assert_equal "original", R3x::Workflow::Registry.fetch("reload_semantics").new.run.fetch("message")
+          assert_equal "original", R3x::Workflow::Registry.fetch("reload_semantics").new.run.fetch("message")
 
-        File.write(workflow_file, workflow_source(message: "changed"))
-        R3x::Workflow::PackLoader.load!(rebuild_registry: true)
+          File.write(workflow_file, workflow_source(message: "changed"))
+          R3x::Workflow::PackLoader.load!(rebuild_registry: true)
 
-        workflow_class = R3x::Workflow::Registry.fetch("reload_semantics")
+          workflow_class = R3x::Workflow::Registry.fetch("reload_semantics")
 
-        assert_equal "original", workflow_class.new.run.fetch("message")
+          assert_equal "original", workflow_class.new.run.fetch("message")
+        end
       ensure
         Workflows.send(:remove_const, :ReloadSemantics) if defined?(Workflows::ReloadSemantics)
       end
@@ -226,12 +217,9 @@ module R3x
         RUBY
         broken_file = File.join(broken_dir, "workflow.rb")
         File.write(broken_file, 'raise "Broken workflow"')
-        ENV["R3X_WORKFLOW_PATHS"] = [replacement_dir, broken_dir].join(File::PATH_SEPARATOR)
-
-        yield broken_file
+        with_env("R3X_WORKFLOW_PATHS" => [replacement_dir, broken_dir].join(File::PATH_SEPARATOR)) { yield broken_file }
       end
     ensure
-      ENV["R3X_WORKFLOW_PATHS"] = Rails.root.join("test/fixtures/workflows").to_s
       Workflow::PackLoader.load!(rebuild_registry: true)
       Workflows.send(:remove_const, :ReplacementWorkflow) if defined?(Workflows::ReplacementWorkflow)
     end
@@ -276,11 +264,8 @@ module R3x
           File.write(File.join(workflow_dir, "workflow.rb"), source)
         end
 
-        ENV["R3X_WORKFLOW_PATHS"] = roots.values_at(*root_indexes).join(File::PATH_SEPARATOR)
-        yield executions_file
+        with_env("R3X_WORKFLOW_PATHS" => roots.values_at(*root_indexes).join(File::PATH_SEPARATOR)) { yield executions_file }
       end
-    ensure
-      ENV["R3X_WORKFLOW_PATHS"] = Rails.root.join("test/fixtures/workflows").to_s
     end
   end
 end

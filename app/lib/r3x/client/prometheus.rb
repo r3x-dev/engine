@@ -5,7 +5,7 @@ module R3x
     class Prometheus
       DEFAULT_URL_ENV = "PROMETHEUS_URL".freeze
 
-      def initialize(url_env: DEFAULT_URL_ENV)
+      def initialize(url_env: DEFAULT_URL_ENV) # rubocop:disable R3x/NoSecureFetchInInitialize -- Queries require the metrics endpoint.
         @base_url = R3x::Env.secure_fetch(url_env, prefix: "#{DEFAULT_URL_ENV}_")
       end
 

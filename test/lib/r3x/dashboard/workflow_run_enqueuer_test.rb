@@ -30,17 +30,16 @@ module R3x
           static: false,
         )
 
-        result = nil
+        request_id = nil
         assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
-          result = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
+          request_id = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
         end
 
-        assert_instance_of ::Dashboard::EnqueueRequest, result
-        job = SolidQueue::Job.order(:id).last
+        request = ::Dashboard::EnqueueRequest.find(request_id)
 
-        assert_equal "critical", job.queue_name
-        assert_equal 7, job.priority
-        assert_equal [], ::Dashboard::EnqueueRequest.find(job.id).workflow_arguments.second
+        assert_equal "critical", request.queue_name
+        assert_equal 7, request.priority
+        assert_equal [], request.workflow_arguments.second
       end
 
       test "enqueue without trigger key prefers current recurring task metadata over the last run" do
@@ -63,16 +62,15 @@ module R3x
           updated_at: 30.seconds.ago,
         )
 
-        result = nil
+        request_id = nil
         assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
-          result = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
+          request_id = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
         end
 
-        assert_instance_of ::Dashboard::EnqueueRequest, result
-        job = SolidQueue::Job.order(:id).last
+        request = ::Dashboard::EnqueueRequest.find(request_id)
 
-        assert_equal "critical", job.queue_name
-        assert_equal 7, job.priority
+        assert_equal "critical", request.queue_name
+        assert_equal 7, request.priority
       end
 
       test "enqueue without trigger key falls back to the last visible direct workflow run metadata" do
@@ -86,17 +84,16 @@ module R3x
           updated_at: 30.seconds.ago,
         )
 
-        result = nil
+        request_id = nil
         assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
-          result = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
+          request_id = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
         end
 
-        assert_instance_of ::Dashboard::EnqueueRequest, result
-        job = SolidQueue::Job.order(:id).last
+        request = ::Dashboard::EnqueueRequest.find(request_id)
 
-        assert_equal "feeds", job.queue_name
-        assert_equal 3, job.priority
-        assert_equal [], ::Dashboard::EnqueueRequest.find(job.id).workflow_arguments.second
+        assert_equal "feeds", request.queue_name
+        assert_equal 3, request.priority
+        assert_equal [], request.workflow_arguments.second
       end
 
       test "enqueue without trigger key matches recurring tasks for workflow key literally" do
@@ -122,17 +119,16 @@ module R3x
           static: false,
         )
 
-        result = nil
+        request_id = nil
         assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
-          result = Workflow::RunEnqueuer.new(workflow_key: "foo_bar", trigger_key: nil).enqueue!
+          request_id = Workflow::RunEnqueuer.new(workflow_key: "foo_bar", trigger_key: nil).enqueue!
         end
 
-        assert_instance_of ::Dashboard::EnqueueRequest, result
-        job = SolidQueue::Job.order(:id).last
+        request = ::Dashboard::EnqueueRequest.find(request_id)
 
-        assert_equal "Workflows::FooBar", ::Dashboard::EnqueueRequest.find(job.id).workflow_arguments.first
-        assert_equal "expected", job.queue_name
-        assert_equal 7, job.priority
+        assert_equal "Workflows::FooBar", request.workflow_arguments.first
+        assert_equal "expected", request.queue_name
+        assert_equal 7, request.priority
       end
 
       test "enqueue with recurring workflow trigger uses direct workflow class and queue metadata" do
@@ -146,17 +142,16 @@ module R3x
           static: false,
         )
 
-        result = nil
+        request_id = nil
         assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
-          result = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: "schedule:123").enqueue!
+          request_id = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: "schedule:123").enqueue!
         end
 
-        assert_instance_of ::Dashboard::EnqueueRequest, result
-        job = SolidQueue::Job.order(:id).last
+        request = ::Dashboard::EnqueueRequest.find(request_id)
 
-        assert_equal "critical", job.queue_name
-        assert_equal 7, job.priority
-        assert_equal ["schedule:123"], ::Dashboard::EnqueueRequest.find(job.id).workflow_arguments.second
+        assert_equal "critical", request.queue_name
+        assert_equal 7, request.priority
+        assert_equal ["schedule:123"], request.workflow_arguments.second
       end
 
       test "enqueue without direct target raises a key error" do

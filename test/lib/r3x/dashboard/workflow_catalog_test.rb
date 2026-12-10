@@ -55,21 +55,6 @@ module R3x
         assert_equal %w[observed_workflow scheduled_workflow], Workflow::Catalog.new.workflow_keys
       end
 
-      test "derives workflow keys from observed direct workflow class names without trigger metadata" do
-        DashboardJobRows.create_job!(
-          job_class_name: "Workflows::ManualOnlyWorkflow",
-          arguments: [],
-          finished_at: 1.minute.ago,
-          created_at: 2.minutes.ago,
-          updated_at: 1.minute.ago,
-        )
-
-        catalog = Workflow::Catalog.new
-
-        assert_equal ["Workflows::ManualOnlyWorkflow"], catalog.class_names_for("manual_only_workflow")
-        assert_equal ["manual_only_workflow"], catalog.workflow_keys
-      end
-
       test "keeps manual-only direct workflows discoverable with more than 250 newer jobs" do
         DashboardJobRows.create_job!(
           job_class_name: "Workflows::ManualOnlyWorkflow",
@@ -91,8 +76,8 @@ module R3x
 
         catalog = Workflow::Catalog.new
 
-        assert_includes catalog.workflow_keys, "manual_only_workflow"
-        assert_includes catalog.class_names_for("manual_only_workflow"), "Workflows::ManualOnlyWorkflow"
+        assert_equal ["manual_only_workflow"], catalog.workflow_keys
+        assert_equal ["Workflows::ManualOnlyWorkflow"], catalog.class_names_for("manual_only_workflow")
       end
 
       test "maps concrete workflow class names to workflow keys and excludes unrelated jobs" do

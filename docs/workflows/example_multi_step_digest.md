@@ -4,8 +4,8 @@ This file is a worked example for people who want to build workflows in `r3x`.
 It uses fictional sources and placeholder configuration to show common pieces together:
 
 - HTTP fetching and HTML parsing
-- Google Sheets and Gmail delivery
-- Apify, OCR, LLM classification, and deduplication
+- Google Sheets reads and Discord and Gmail delivery
+- LLM summarization, Google Translate, and deduplication
 - resumable loops with `step`
 
 The goal is to show the shape of a real workflow, not to provide production-ready secrets or URLs.
@@ -101,6 +101,7 @@ module Workflows
         }
       end
 
+      R3x::GemLoader.require("nokogiri")
       page_items = Nokogiri::HTML(ctx.client.http.get("https://example.com/news").body)
         .css("article")
         .filter_map do |node|

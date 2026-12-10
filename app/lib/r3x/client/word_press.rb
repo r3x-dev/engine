@@ -11,9 +11,9 @@ module R3x
 
         @base_url = url.delete_suffix("/")
         @api_path = normalize_path(api_path).delete_suffix("/")
-        request_headers = headers.to_h
-        request_headers = request_headers.merge("User-Agent" => user_agent) if user_agent.present?
-        @connection = HTTPX.with(headers: request_headers)
+        request_headers = headers.to_h.dup
+        request_headers["User-Agent"] = user_agent if user_agent.present?
+        @connection = request_headers.empty? ? HTTPX : HTTPX.with(headers: request_headers)
       end
 
       # GET /wp-json/wp/v2/posts

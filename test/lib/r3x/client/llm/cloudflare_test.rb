@@ -6,14 +6,11 @@ module R3x
   module Client
     class Llm
       class CloudflareTest < ActiveSupport::TestCase
-        setup do
-          @original_env = ENV.to_h
-          ENV["CLOUDFLARE_API_KEY_TEST"] = "test-token"
-          ENV["CLOUDFLARE_ACCOUNT_ID_TEST"] = "a" * 32
-        end
-
-        teardown do
-          ENV.replace(@original_env)
+        def run
+          with_env(
+            "CLOUDFLARE_API_KEY_TEST"    => "test-token",
+            "CLOUDFLARE_ACCOUNT_ID_TEST" => "a" * 32,
+          ) { super }
         end
 
         test "judges through the workflow client with native typed answers and usage" do
@@ -39,51 +36,51 @@ module R3x
 
         test "keeps credentials and accounts isolated between clients" do
           first = client
-          ENV["CLOUDFLARE_API_KEY_OTHER"] = "other-token"
-          ENV["CLOUDFLARE_ACCOUNT_ID_OTHER"] = "b" * 32
-          second = R3x::Workflow::Context::Client.llm(
-            api_key_env: "CLOUDFLARE_API_KEY_OTHER", max_retries: 0,
-          ) do |config|
-            config.cloudflare_account_id = R3x::Env.fetch!("CLOUDFLARE_ACCOUNT_ID_OTHER")
-          end
-          [
-            [first, endpoint, "test-token"],
-            [second, endpoint("b" * 32), "other-token"],
-          ].each do |llm, url, token|
-            request = stub_request(:post, url).with(headers: { "Authorization" => "Bearer #{token}" })
-              .to_return(status: 200, headers: json_headers, body: MultiJSON.generate(success_body))
+          with_env("CLOUDFLARE_API_KEY_OTHER" => "other-token", "CLOUDFLARE_ACCOUNT_ID_OTHER" => "b" * 32) do
+            second = R3x::Workflow::Context::Client.llm(
+              api_key_env: "CLOUDFLARE_API_KEY_OTHER", max_retries: 0,
+            ) do |config|
+              config.cloudflare_account_id = R3x::Env.fetch!("CLOUDFLARE_ACCOUNT_ID_OTHER")
+            end
+            [
+              [first, endpoint, "test-token"],
+              [second, endpoint("b" * 32), "other-token"],
+            ].each do |llm, url, token|
+              request = stub_request(:post, url).with(headers: { "Authorization" => "Bearer #{token}" })
+                .to_return(status: 200, headers: json_headers, body: MultiJSON.generate(success_body))
 
-            assert_equal "society", llm.judge("Public works announced", model: "clef-flash", questions:).topic.choice
-            assert_requested request, times: 1
+              assert_equal "society", llm.judge("Public works announced", model: "clef-flash", questions:).topic.choice
+              assert_requested request, times: 1
+            end
           end
         end
 
         test "uses unsuffixed key env and explicit provider configuration" do
-          ENV["CLOUDFLARE_API_KEY"] = "base-token"
-          ENV["CLOUDFLARE_ACCOUNT_ID"] = "a" * 32
-          request = stub_request(:post, endpoint).with(headers: { "Authorization" => "Bearer base-token" })
-            .to_return(status: 200, headers: json_headers, body: MultiJSON.generate(success_body))
-          llm = R3x::Workflow::Context::Client.llm(api_key_env: "CLOUDFLARE_API_KEY", max_retries: 0) do |config|
-            config.cloudflare_account_id = R3x::Env.fetch!("CLOUDFLARE_ACCOUNT_ID")
-          end
-
-          assert_equal "society", llm.judge("Public works announced", model: "clef-flash", questions:).topic.choice
-          assert_requested request, times: 1
-        end
-
-        test "uses the selected base or suffixed api token env through the workflow client" do
-          tokens = { "CLOUDFLARE_API_TOKEN" => "base-token", "CLOUDFLARE_API_TOKEN_TEST" => "named-token" }
-          ENV.update(tokens)
-
-          tokens.each do |api_key_env, token|
-            request = stub_request(:post, endpoint).with(headers: { "Authorization" => "Bearer #{token}" })
+          with_env("CLOUDFLARE_API_KEY" => "base-token", "CLOUDFLARE_ACCOUNT_ID" => "a" * 32) do
+            request = stub_request(:post, endpoint).with(headers: { "Authorization" => "Bearer base-token" })
               .to_return(status: 200, headers: json_headers, body: MultiJSON.generate(success_body))
-            llm = R3x::Workflow::Context::Client.llm(api_key_env:, max_retries: 0) do |config|
-              config.cloudflare_account_id = R3x::Env.fetch!("CLOUDFLARE_ACCOUNT_ID_TEST")
+            llm = R3x::Workflow::Context::Client.llm(api_key_env: "CLOUDFLARE_API_KEY", max_retries: 0) do |config|
+              config.cloudflare_account_id = R3x::Env.fetch!("CLOUDFLARE_ACCOUNT_ID")
             end
 
             assert_equal "society", llm.judge("Public works announced", model: "clef-flash", questions:).topic.choice
             assert_requested request, times: 1
+          end
+        end
+
+        test "uses the selected base or suffixed api token env through the workflow client" do
+          tokens = { "CLOUDFLARE_API_TOKEN" => "base-token", "CLOUDFLARE_API_TOKEN_TEST" => "named-token" }
+          with_env(tokens) do
+            tokens.each do |api_key_env, token|
+              request = stub_request(:post, endpoint).with(headers: { "Authorization" => "Bearer #{token}" })
+                .to_return(status: 200, headers: json_headers, body: MultiJSON.generate(success_body))
+              llm = R3x::Workflow::Context::Client.llm(api_key_env:, max_retries: 0) do |config|
+                config.cloudflare_account_id = R3x::Env.fetch!("CLOUDFLARE_ACCOUNT_ID_TEST")
+              end
+
+              assert_equal "society", llm.judge("Public works announced", model: "clef-flash", questions:).topic.choice
+              assert_requested request, times: 1
+            end
           end
         end
 
@@ -124,10 +121,11 @@ module R3x
             llm.judge("Public works announced", model: "clef-flash", questions:)
           end
 
-          ENV["CLOUDFLARE_ACCOUNT_ID_TEST"] = "../another-account"
-          llm = client
-          assert_raises(ArgumentError) do
-            llm.judge("Public works announced", model: "clef-flash", questions:)
+          with_env("CLOUDFLARE_ACCOUNT_ID_TEST" => "../another-account") do
+            llm = client
+            assert_raises(ArgumentError) do
+              llm.judge("Public works announced", model: "clef-flash", questions:)
+            end
           end
         end
 

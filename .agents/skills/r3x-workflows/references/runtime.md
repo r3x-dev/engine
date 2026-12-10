@@ -12,16 +12,21 @@ Sources: [Base](../../../../lib/r3x/workflow/base.rb),
 - Put workflow entrypoints in a catalog's `<pack>/workflow.rb`, subclass
   `R3x::Workflow::Base`, declare triggers with the DSL and implement `run`.
   The engine owns reusable protocols/clients; packs own source-specific payloads.
-- Catalog entrypoints load from `R3X_WORKFLOW_PATHS`. Use `bin/workflow list` /
-  `info <key>` for discovery, not static job discovery. The CLI's `run` command
-  requires a direct path to `workflow.rb`.
-- Catalog-dependent processes require existing directories with at least one
-  entrypoint. Enabled entrypoints must resolve to distinct workflow classes across
-  all selected directories; conflicts fail before any pack is evaluated.
-  The registry is replaced only after all enabled entrypoints load;
-  loading errors preserve the previous registry and stop schedule synchronization.
-  `PackLoader.load!(rebuild_registry: true)` still uses Ruby `require`; it is not
-  same-process source reload.
+- Workflow packs are loaded explicitly by process entrypoints via
+  `R3x::Workflow::PackLoader` into `R3x::Workflow::Registry`, not globally during
+  Rails boot. Catalog entrypoints load from `R3X_WORKFLOW_PATHS`. Use
+  `bin/workflow list` / `info <key>` for discovery, not static job discovery. The
+  CLI's `run` command requires a direct path to `workflow.rb`.
+- `bin/jobs*`, `bin/workflow list`, `bin/workflow info <key>`, and combined Puma
+  require `R3X_WORKFLOW_PATHS` to point to existing directories containing at least
+  one `workflow.rb` in total. Scheduling validates the catalog before updating
+  persisted tasks so a broken or empty mount cannot sweep them.
+  An explicit web-only process has no catalog dependency. Enabled entrypoints must
+  resolve to distinct workflow classes across all selected directories; conflicts
+  fail before any pack is evaluated. The registry is replaced only after all
+  enabled entrypoints load; loading errors preserve the previous registry and stop
+  schedule synchronization. `PackLoader.load!(rebuild_registry: true)` still uses
+  Ruby `require`; it is not same-process source reload.
 - To disable a pack, put `# r3x:disable Reason for disabling` near the top of its
   entrypoint. The loader skips its require, registration and scheduling.
 - Worker/scheduler and workflow CLI profiles are headless. They skip routes, the
@@ -100,5 +105,10 @@ names. Choose either an explicit timezone argument or a timezone embedded in cro
 specifying both fails. Otherwise `R3X_TIMEZONE` supplies the default; a timezone
 already embedded in cron takes precedence over that environment default.
 
-Scheduling requires a prepared database. Keep preparation at the existing setup /
-entrypoint boundary; do not hide missing queue tables or schedule-sync failures.
+`R3x::RecurringTasksConfig.schedule_all!` persists schedulable triggers as Solid
+Queue dynamic recurring tasks and sweeps stale ones. Trigger file names, constants,
+and supported types must stay aligned with `lib/r3x/triggers/*.rb`.
+
+Scheduling requires a prepared database (`bin/setup`, `bin/rails db:prepare`, or
+the Docker entrypoint); propagate recurring-task synchronization errors and do not
+silently skip scheduling when the database or queue tables are missing.

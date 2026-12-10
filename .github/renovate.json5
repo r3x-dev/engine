@@ -2,6 +2,7 @@
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: [
     'config:recommended',
+    'github>zewelor/renovate-config//presets/postgresql-18',
   ],
   hostRules: [
     {
@@ -10,9 +11,6 @@
       username: '{{ secrets.DHI_USERNAME }}',
       password: '{{ secrets.DHI_TOKEN }}',
     },
-  ],
-  gitIgnoredAuthors: [
-    'renovate-ruby-fix@users.noreply.github.com',
   ],
   customManagers: [
     {
@@ -45,12 +43,13 @@
       pinDigests: true,
     },
     {
-      description: 'Auto-merge DHI Ruby image digest updates when tests pass',
+      description: 'Auto-merge DHI Ruby and Distroless Node image digest updates when checks pass',
       matchDatasources: [
         'docker',
       ],
       matchPackageNames: [
         'dhi.io/ruby',
+        'gcr.io/distroless/nodejs*',
       ],
       matchUpdateTypes: [
         'digest',
@@ -114,7 +113,7 @@
       ],
     },
     {
-      description: 'Auto-merge patch and minor updates, including Ruby, when tests pass',
+      description: 'Auto-merge patch and minor updates when tests pass',
       matchUpdateTypes: [
         'patch',
         'minor',
@@ -122,16 +121,6 @@
       automerge: true,
       automergeType: 'branch',
       automergeStrategy: 'squash',
-    },
-    {
-      description: 'Keep PostgreSQL test images on major version 18',
-      matchDatasources: [
-        'docker',
-      ],
-      matchPackageNames: [
-        'postgres',
-      ],
-      allowedVersions: '/^18(?:[.-]|$)/',
     },
     {
       description: 'Auto-merge PostgreSQL 18 Alpine digest updates when tests pass',

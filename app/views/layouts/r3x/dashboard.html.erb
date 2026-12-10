@@ -3,9 +3,7 @@
   <head>
     <title><%= content_for?(:title) ? yield(:title) : "R3x Dashboard" %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <link rel="icon" href="/favicon.webp" type="image/webp">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="manifest" href="/site.webmanifest">
+    <link rel="icon" href="data:image/svg+xml;base64,<%= Base64.strict_encode64(render("layouts/r3x/favicon")) %>" type="image/svg+xml">
     <meta name="theme-color" content="#1f2328">
     <style>
       :root {
@@ -85,8 +83,7 @@
       .section-copy,
       .page-header p,
       .meta,
-      .muted,
-      .notice {
+      .muted {
         color: var(--muted);
       }
 
@@ -96,7 +93,6 @@
       }
 
       .nav,
-      .toolbar,
       .actions,
       .pill-row {
         display: flex;
@@ -168,16 +164,10 @@
         color: var(--text);
       }
 
-      .notice,
       .panel {
         background: var(--panel);
         border: 1px solid var(--line);
         box-shadow: var(--shadow);
-      }
-
-      .notice {
-        padding: 12px 14px;
-        margin-bottom: 16px;
       }
 
       .panel {
@@ -420,6 +410,14 @@
         margin: 0;
       }
 
+      .overview-recent-runs {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .overview-recent-runs-list {
+        display: none;
+      }
+
       .table-wrap {
         overflow-x: auto;
       }
@@ -513,19 +511,6 @@
       .icon svg {
         width: 100%;
         height: 100%;
-      }
-
-      .utility-link {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        color: var(--muted);
-        font-size: 0.84rem;
-        text-decoration: none;
-      }
-
-      .utility-link:hover {
-        color: var(--text);
       }
 
       .filter-chips {
@@ -627,6 +612,26 @@
         min-height: 32px;
         padding: 6px 10px;
         font-size: 0.85rem;
+      }
+
+      .rerun-action {
+        display: grid;
+        gap: 4px;
+      }
+
+      .rerun-action .meta {
+        margin: 0;
+      }
+
+      @media (max-width: 760px) {
+        .rerun-action,
+        .rerun-form {
+          width: 100%;
+        }
+
+        .rerun-form button {
+          min-height: 44px;
+        }
       }
 
       code {
@@ -812,11 +817,37 @@
           align-items: stretch;
         }
 
-        .toolbar,
         .nav,
         .actions,
         form.filters {
           width: 100%;
+        }
+
+        .overview-recent-runs-table {
+          display: none;
+        }
+
+        .overview-recent-runs-list {
+          display: grid;
+          gap: 8px;
+          list-style: none;
+          margin: 0;
+          padding: 0;
+        }
+
+        .overview-recent-run-link {
+          display: grid;
+          gap: 6px;
+          padding: 12px;
+          border: 1px solid var(--line);
+          border-radius: 6px;
+          background: var(--panel-subtle);
+          text-decoration: none;
+          overflow-wrap: anywhere;
+        }
+
+        .overview-recent-run-title {
+          text-decoration: underline;
         }
 
         .nav a,
@@ -837,20 +868,12 @@
           <p class="tagline">Workflow runtime from the database</p>
         </div>
 
-        <div class="toolbar">
-          <nav class="nav">
-            <%= link_to dashboard_icon_label(:history, "Overview"), root_path, class: controller_name == "overview" ? "current" : nil %>
-            <%= link_to dashboard_icon_label(:workflow, "Workflows"), workflows_path, class: controller_name == "workflows" ? "current" : nil %>
-            <%= link_to dashboard_icon_label(:history, "Runs"), workflow_runs_path, class: controller_name == "workflow_runs" ? "current" : nil %>
-          </nav>
-
-          <%= link_to dashboard_icon_label(:tune, "Flightdeck"), flightdeck_path, class: "utility-link" %>
-        </div>
+        <nav class="nav">
+          <%= link_to dashboard_icon_label(:history, "Overview"), root_path, class: controller_name == "overview" ? "current" : nil %>
+          <%= link_to dashboard_icon_label(:workflow, "Workflows"), workflows_path, class: controller_name == "workflows" ? "current" : nil %>
+          <%= link_to dashboard_icon_label(:history, "Runs"), workflow_runs_path, class: controller_name == "workflow_runs" ? "current" : nil %>
+        </nav>
       </header>
-
-      <% if notice.present? %>
-        <aside class="notice"><strong>Queued:</strong> <%= notice %></aside>
-      <% end %>
 
       <%= yield %>
     </div>

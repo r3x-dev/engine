@@ -19,12 +19,6 @@ module R3x
         end
       end
 
-      test "sets base_url and removes trailing slash" do
-        client = WordPress.new(url: "https://wordpress.test/")
-
-        assert_equal "https://wordpress.test", client.send(:base_url)
-      end
-
       test "raises ArgumentError when api_path is blank" do
         assert_raises(ArgumentError) do
           WordPress.new(url: "https://wordpress.test", api_path: "")

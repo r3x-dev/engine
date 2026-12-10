@@ -7,9 +7,12 @@ module R3x
     # R3x::Concerns::Logger, which lives under app/lib/. Vault logging uses
     # Rails.logger directly because it is only called once Rails is booted.
     INTERNAL_PREFIX = "R3X_".freeze
+    BLANK_STRING = /\A[[:space:]]*\z/
+    private_constant :BLANK_STRING
 
     def self.fetch(key)
-      ENV[key].presence
+      value = ENV[key]
+      value unless BLANK_STRING.match?(value)
     end
 
     def self.fetch!(key)
@@ -20,42 +23,52 @@ module R3x
     # returns true for any unrecognized value instead of raising, which would
     # silently accept typos in env vars (e.g. "fasle" → true). We want to fail
     # fast with a clear error for invalid input.
-    def self.fetch_boolean(key)
-      value = fetch(key)
-      return if value.nil?
+    def self.fetch_boolean(key, default = nil)
+      parse_boolean(key, ENV[key], default)
+    end
 
-      case value.to_s.downcase
-      when "1", "true", "yes", "on"
+    def self.parse_boolean(key, value, default = nil)
+      case value
+      when true, "true", "1"
         true
-      when "0", "false", "no", "off"
+      when false, "false", "0"
         false
+      when nil, BLANK_STRING
+        default
       else
         raise ArgumentError, "Invalid boolean for #{key}: #{value.inspect}"
       end
     end
 
     def self.present?(key)
-      ENV[key].present?
+      !fetch(key).nil?
     end
 
     def self.secure_fetch(key, prefix:)
+      fetch!(validated_key(key, prefix:))
+    end
+
+    def self.validated_key(key, prefix:)
+      key = key.to_s if key.is_a?(Symbol)
       raise ArgumentError, "Missing env key for #{prefix}" if key.blank?
+
+      raise ArgumentError, "Env key must be a String or Symbol" unless key.is_a?(String)
 
       case prefix
       when String
         unless key == prefix.delete_suffix("_") || key.start_with?(prefix)
-          raise ArgumentError, "Key '#{key}' must be '#{prefix.delete_suffix("_")}' or start with '#{prefix}'"
+          raise ArgumentError, "Env key must be '#{prefix.delete_suffix("_")}' or start with '#{prefix}'"
         end
 
       when Regexp
         unless key.match?(prefix)
-          raise ArgumentError, "Key '#{key}' must match #{prefix}"
+          raise ArgumentError, "Env key must match #{prefix}"
         end
       else
         raise ArgumentError, "prefix must be a String or Regexp, got #{prefix.class}"
       end
 
-      fetch!(key)
+      -key
     end
 
     def self.load_from_vault(path)

@@ -31,7 +31,7 @@
     <div class="failure-summary">
       <strong><%= dashboard_error_summary(@request.failed_execution.error) %></strong>
     </div>
-    <p>Startup could not be confirmed. Inspect the queue before trying again.</p>
+    <p>Startup could not be confirmed. Check workflow history and worker logs before trying again.</p>
   <% else %>
     <h3 class="section-title">Run unavailable</h3>
     <p>The request was admitted, but its run is no longer available in the queue history.</p>
@@ -42,6 +42,5 @@
     <% if @request.failed_execution %>
       <pre class="error-block"><%= dashboard_error_body(@request.failed_execution.error) %></pre>
     <% end %>
-    <%= link_to "Inspect queue in Flightdeck", flightdeck_path, class: "button subtle" %>
   </details>
 </section>

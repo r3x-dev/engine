@@ -32,6 +32,22 @@ module RuboCop
           assert_equal 1, investigate('require "r3x/client/http"').size
         end
 
+        def test_bare_require_from_concerns_autoload_root
+          project_config = RuboCop::ConfigLoader.load_file(::Rails.root.join(".rubocop.yml").to_s)
+          Dir.mktmpdir do |directory|
+            config = RuboCop::Config.new(project_config.to_h, File.join(directory, ".rubocop.yml"))
+            cop = NoRequireAutoloadedFile.new(config)
+            %w[models controllers].each do |root|
+              concerns = File.join(directory, "app", root, "concerns")
+              FileUtils.mkdir_p(concerns)
+              FileUtils.touch(File.join(concerns, "#{root}_example.rb"))
+              source = RuboCop::ProcessedSource.new(%(require "#{root}_example"), RUBY_VERSION.to_f, File.join(directory, "caller.rb"))
+
+              assert_equal 1, RuboCop::Cop::Commissioner.new([cop]).investigate(source).offenses.size, root
+            end
+          end
+        end
+
         def test_cache_changes_when_autoload_targets_are_added_or_removed
           Dir.mktmpdir do |directory|
             config = RuboCop::Config.new("R3x/NoRequireAutoloadedFile" => { "AutoloadPaths" => [directory] })
@@ -55,8 +71,8 @@ module RuboCop
             "R3x/NoRequireAutoloadedFile" => {
               "Enabled" => true, "AutoloadPaths" => ["app/lib", "lib"], "IgnoredPaths" => ignored
             },
-          }, Rails.root.join(".rubocop.yml").to_s)
-          processed_source = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f, Rails.root.join("lib/r3x/example.rb").to_s)
+          }, ::Rails.root.join(".rubocop.yml").to_s)
+          processed_source = RuboCop::ProcessedSource.new(source, RUBY_VERSION.to_f, ::Rails.root.join("lib/r3x/example.rb").to_s)
           cop = NoRequireAutoloadedFile.new(config)
           RuboCop::Cop::Commissioner.new([cop]).investigate(processed_source).offenses
         end

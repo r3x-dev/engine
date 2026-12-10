@@ -10,22 +10,30 @@ module R3x
       end
 
       test "raises when url env is missing" do
-        with_env("FEEDWAY_URL" => nil, "FEEDWAY_API_TOKEN" => "token-123") do
-          error = assert_raises(ArgumentError) do
-            Feedway.new(url_env: "FEEDWAY_URL", api_token_env: "FEEDWAY_API_TOKEN")
-          end
+        with_env("R3X_FEEDWAY_DRY_RUN" => "false", "FEEDWAY_URL" => nil, "FEEDWAY_API_TOKEN" => "token-123") do
+          client = Feedway.new
+
+          error = assert_raises(ArgumentError) { client.publish(content_html: "<p>hello</p>") }
 
           assert_equal "Missing FEEDWAY_URL", error.message
         end
       end
 
-      test "raises when api token env is missing" do
-        with_env("FEEDWAY_URL" => "https://feedway.test", "FEEDWAY_API_TOKEN" => nil) do
-          error = assert_raises(ArgumentError) do
-            Feedway.new(url_env: "FEEDWAY_URL", api_token_env: "FEEDWAY_API_TOKEN")
-          end
+      test "publish uses updated settings on retry after a missing token" do
+        request = stub_request(:post, "https://feedway.test/api/v1/entries")
+          .with(headers: { "Authorization" => "Bearer token-123" })
+          .to_return(body: '{"result":"created"}', headers: { "Content-Type" => "application/json" })
 
-          assert_equal "Missing FEEDWAY_API_TOKEN", error.message
+        with_env("R3X_FEEDWAY_DRY_RUN" => "false", "FEEDWAY_URL_TEST" => "https://old.feedway.test", "FEEDWAY_API_TOKEN_TEST" => nil) do
+          client = Feedway.new(url_env: :FEEDWAY_URL_TEST, api_token_env: "FEEDWAY_API_TOKEN_TEST")
+
+          error = assert_raises(ArgumentError) { client.publish(content_html: "<p>hello</p>") }
+          assert_equal "Missing FEEDWAY_API_TOKEN_TEST", error.message
+
+          with_env("FEEDWAY_URL_TEST" => "https://feedway.test/", "FEEDWAY_API_TOKEN_TEST" => "token-123") do
+            assert_equal "created", client.publish(content_html: "<p>hello</p>").fetch("result")
+            assert_requested request
+          end
         end
       end
 
@@ -35,7 +43,7 @@ module R3x
             Feedway.new(url_env: "OTHER_URL", api_token_env: "FEEDWAY_API_TOKEN")
           end
 
-          assert_equal "Key 'OTHER_URL' must be 'FEEDWAY_URL' or start with 'FEEDWAY_URL_'", error.message
+          assert_equal "Env key must be 'FEEDWAY_URL' or start with 'FEEDWAY_URL_'", error.message
         end
       end
 
@@ -45,7 +53,7 @@ module R3x
             Feedway.new(url_env: "FEEDWAY_URL", api_token_env: "OTHER_TOKEN")
           end
 
-          assert_equal "Key 'OTHER_TOKEN' must be 'FEEDWAY_API_TOKEN' or start with 'FEEDWAY_API_TOKEN_'", error.message
+          assert_equal "Env key must be 'FEEDWAY_API_TOKEN' or start with 'FEEDWAY_API_TOKEN_'", error.message
         end
       end
 
@@ -148,11 +156,12 @@ module R3x
       end
 
       test "publish returns dry_run result and logs intent when dry run is active" do
-        client = with_client_env { Feedway.new }
-
         result = nil
         output = capture_logged_output do
-          result = client.publish(content_html: "<p>hello</p>", title: "My Title")
+          with_env("R3X_FEEDWAY_DRY_RUN" => "true", "FEEDWAY_URL_TEST" => nil, "FEEDWAY_API_TOKEN_TEST" => nil) do
+            client = Feedway.new(url_env: "FEEDWAY_URL_TEST", api_token_env: "FEEDWAY_API_TOKEN_TEST")
+            result = client.publish(content_html: "<p>hello</p>", title: "My Title")
+          end
         end
 
         assert_equal({ "mode" => "dry_run", "result" => "dry_run", "id" => "dry-run-feedway-id" }, result)
@@ -164,7 +173,7 @@ module R3x
       end
 
       test "publish requires content_html" do
-        client = with_client_env { Feedway.new }
+        client = Feedway.new
 
         assert_raises(ArgumentError) do
           client.publish(content_html: "")
@@ -176,15 +185,12 @@ module R3x
       end
 
       test "context client helper builds feedway client" do
-        client = with_client_env do
-          R3x::Workflow::Context::Client.feedway
+        with_client_env do
+          client = R3x::Workflow::Context::Client.feedway
+
+          assert_instance_of Feedway, client
+          assert_equal "dry_run", client.publish(content_html: "<p>hello</p>").fetch("result")
         end
-
-        assert_instance_of Feedway, client
-
-        result = client.publish(content_html: "<p>hello</p>")
-
-        assert_equal "dry_run", result["result"]
       end
 
       private
@@ -195,14 +201,6 @@ module R3x
           "FEEDWAY_API_TOKEN" => "token-123",
           &
         )
-      end
-
-      def with_env(hash)
-        originals = hash.each_with_object({}) { |(key, _), memo| memo[key] = ENV[key] }
-        hash.each { |key, value| ENV[key] = value }
-        yield
-      ensure
-        originals.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
       end
     end
   end

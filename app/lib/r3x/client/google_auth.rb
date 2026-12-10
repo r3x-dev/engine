@@ -32,18 +32,6 @@ module R3x
         ).tap(&:fetch_access_token!)
       end
 
-      def self.from_json(parsed_json, scope:)
-        require_googleauth!
-
-        ::Signet::OAuth2::Client.new(
-          client_id: parsed_json.fetch("client_id"),
-          client_secret: parsed_json.fetch("client_secret"),
-          refresh_token: parsed_json.fetch("refresh_token"),
-          token_credential_uri: "https://oauth2.googleapis.com/token",
-          scope: Array(scope).map { |value| resolve_scope(value) },
-        ).tap(&:fetch_access_token!)
-      end
-
       def self.resolve_scope(alias_or_scope)
         key = alias_or_scope.to_s
         case key

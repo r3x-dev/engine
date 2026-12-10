@@ -128,14 +128,7 @@ module Dashboard
       def resumptions_positive_sql
         arguments_column = "#{quoted_table_name}.#{connection.quote_column_name("arguments")}"
 
-        case connection.adapter_name
-        when /sqlite/i
-          "COALESCE(json_extract(#{arguments_column}, '$.resumptions'), 0) > 0"
-        when /postgres/i
-          "COALESCE((#{arguments_column}::jsonb ->> 'resumptions')::integer, 0) > 0"
-        else
-          raise NotImplementedError, "Unsupported database adapter for dashboard run resumptions: #{connection.adapter_name}"
-        end
+        "COALESCE((#{arguments_column}::jsonb ->> 'resumptions')::integer, 0) > 0"
       end
 
       def latest_activity_candidates(class_names:)
@@ -330,8 +323,10 @@ module Dashboard
         blocked_execution&.created_at || created_at
       when "scheduled"
         scheduled_execution&.scheduled_at || scheduled_at || created_at
-      else
+      when "finished"
         finished_at || updated_at
+      else
+        raise ArgumentError, "Unsupported run status: #{status.inspect}"
       end
     end
 

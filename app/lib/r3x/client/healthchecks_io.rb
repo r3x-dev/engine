@@ -9,7 +9,7 @@
 # Note: the official API docs show URLs like https://hc-ping.com/<uuid>,
 # but self-hosted instances default to PING_ENDPOINT = SITE_ROOT + /ping/
 # (see https://healthchecks.io/docs/self_hosted_configuration/#PING_ENDPOINT).
-# Set HEALTHCHECKS_IO_URL (or pass ping_endpoint:) to the full base including
+# Set HEALTHCHECKS_IO_URL to the full base including
 # /ping/ if your instance requires it, e.g. https://hc.example.com/ping/.
 # The check_uuid is then appended automatically.
 module R3x
@@ -17,9 +17,13 @@ module R3x
     class HealthchecksIO
       include R3x::Concerns::Logger
 
-      def initialize(check_uuid, ping_endpoint: nil, ping_endpoint_env: "HEALTHCHECKS_IO_URL")
-        resolved = ping_endpoint || R3x::Env.fetch!(ping_endpoint_env)
-        @ping_url = File.join(resolved, check_uuid)
+      DEFAULT_URL_ENV = "HEALTHCHECKS_IO_URL"
+
+      def initialize(check_uuid, ping_endpoint_env: DEFAULT_URL_ENV)
+        raise TypeError, "check_uuid must be a String" unless check_uuid.is_a?(String)
+
+        @check_uuid = check_uuid.dup.freeze
+        @ping_endpoint_env = R3x::Env.validated_key(ping_endpoint_env, prefix: "#{DEFAULT_URL_ENV}_")
       end
 
       # Run a block of code with automatic healthcheck lifecycle.
@@ -47,7 +51,7 @@ module R3x
       #
       # @param body [String, nil] Optional data to include in the request body
       # @param rid [String, nil] Optional run ID for matching with start signal
-      # @return [HealthchecksIO::Response] The response from Healthchecks.io
+      # @return [HealthchecksIO::Response, nil] The response, or nil in dry run
       def ping(body: nil, rid: nil)
         method = body ? :post : :head
         make_request(method, "", body:, rid:)
@@ -58,7 +62,7 @@ module R3x
       #
       # @param body [String, nil] Optional data to include in the request body
       # @param rid [String, nil] Optional run ID for matching with start signal
-      # @return [HealthchecksIO::Response] The response from Healthchecks.io
+      # @return [HealthchecksIO::Response, nil] The response, or nil in dry run
       def fail(body: nil, rid: nil)
         make_request(:post, "fail", body:, rid:)
       end
@@ -68,7 +72,7 @@ module R3x
       #
       # @param lines [Array<String>, String] Log lines to send
       # @param rid [String, nil] Optional run ID
-      # @return [HealthchecksIO::Response] The response from Healthchecks.io
+      # @return [HealthchecksIO::Response, nil] The response, or nil in dry run
       def log(lines:, rid: nil)
         body = lines.is_a?(Array) ? lines.join("\n") : lines.to_s
         make_request(:post, "log", body:, rid:)
@@ -80,7 +84,7 @@ module R3x
       # @param code [Integer] The exit status code (0-255)
       # @param body [String, nil] Optional data to include in the request body
       # @param rid [String, nil] Optional run ID for matching with start signal
-      # @return [HealthchecksIO::Response] The response from Healthchecks.io
+      # @return [HealthchecksIO::Response, nil] The response, or nil in dry run
       def exit_status(code:, body: nil, rid: nil)
         method = body ? :post : :head
         make_request(method, code.to_s, body:, rid:)
@@ -88,17 +92,24 @@ module R3x
 
       private
 
-      attr_reader :ping_url
+      def ping_url
+        @ping_url ||= File.join(R3x::Env.fetch!(@ping_endpoint_env), @check_uuid)
+      end
 
       def send_start(rid: nil)
         make_request(:head, "start", rid:)
       end
 
       def make_request(method, path, body: nil, rid: nil)
+        if R3x::Policy.dry_run_for(:healthchecks_io)
+          logger.info "[DRY-RUN] method=#{method.upcase} action=#{path.presence || "ping"}"
+          return nil
+        end
+
         url = path
         url += "?rid=#{rid}" if rid
 
-        logger.debug { "HealthchecksIO #{method.upcase} #{ping_url}/#{url}" }
+        logger.debug { "#{method.upcase} #{ping_url}/#{url}" }
 
         target_url = if url.empty?
           ping_url

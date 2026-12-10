@@ -53,8 +53,13 @@
   </div>
 
   <% failed_enqueue_requests = @enqueue_requests.select { |request| request.failed_execution.present? } %>
-  <% if failed_enqueue_requests.any? %>
+  <% if @enqueue_failed || failed_enqueue_requests.any? %>
     <div class="stack">
+      <% if @enqueue_failed %>
+        <div class="failure-summary" role="alert">
+          <p class="overview-error-message">Could not confirm the run request. Check Run requests and Recent runs before trying again.</p>
+        </div>
+      <% end %>
       <% failed_enqueue_requests.each do |request| %>
         <div class="failure-summary">
           <div class="pill-row">
@@ -146,7 +151,6 @@
           </tbody>
         </table>
       </div>
-      <%= link_to "Inspect requests in Flightdeck", "/ops/jobs", class: "button subtle" %>
     </details>
   </section>
 <% end %>

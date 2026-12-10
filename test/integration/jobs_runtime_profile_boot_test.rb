@@ -13,12 +13,13 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
       R3x::Workflow::Boot.load!
 
       puts MultiJSON.generate(
+        api_only: Rails.application.config.api_only,
         runtime_profile: R3x::RuntimeProfile.current,
         workflow_base: defined?(R3x::Workflow::Base),
         workflow_entrypoint: defined?(R3x::Workflow::Entrypoint),
         registered_workflow: R3x::Workflow::Registry.fetch("test_workflow").name,
         routes_reloader_paths: Rails.application.routes_reloader.paths.map(&:to_s),
-        flightdeck: defined?(Flightdeck),
+        puma: defined?(Puma),
         web_controller: defined?(R3x::WebController),
         dashboard: defined?(R3x::Dashboard),
         workflow_cli: defined?(R3x::Workflow::Cli)
@@ -29,11 +30,12 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
     payload = MultiJSON.parse(output.lines.last)
 
     assert_equal "jobs", payload.fetch("runtime_profile")
+    assert payload.fetch("api_only")
     assert_equal "constant", payload.fetch("workflow_base")
     assert_equal "constant", payload.fetch("workflow_entrypoint")
     assert_equal "Workflows::TestWorkflow", payload.fetch("registered_workflow")
     assert_not_includes payload.fetch("routes_reloader_paths"), Rails.root.join("config/routes.rb").to_s
-    assert_nil payload["flightdeck"]
+    assert_nil payload.fetch("puma")
     assert_nil payload["web_controller"]
     assert_nil payload["dashboard"]
     assert_nil payload["workflow_cli"]
@@ -44,6 +46,7 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
   def run_command(script)
     env = {
       "RAILS_ENV"               => "production",
+      "R3X_DATABASE_URL"        => ActiveRecord::Base.connection_db_config.url,
       "R3X_RUNTIME_PROFILE"     => "jobs",
       "R3X_SKIP_VAULT_ENV_LOAD" => "true",
       "R3X_WORKFLOW_PATHS"      => Rails.root.join("test/fixtures/workflows").to_s,

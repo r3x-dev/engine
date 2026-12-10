@@ -17,21 +17,29 @@ module R3x
         end
 
         def all
-          logical_job_groups.filter_map { |job_group| build_logical_run(job_group) }
+          logical_job_groups.filter_map { |job_group| build_logical_run(job_group)&.to_h }
         end
 
         def find!(job_id)
-          initial_job = find_job!(job_id)
-          @jobs = ([initial_job] + related_jobs_for(initial_job)).uniq(&:id)
+          find_logical_run!(job_id).to_h
+        end
 
-          build_logical_run(@jobs) || raise(KeyError, "Unknown workflow run '#{job_id}'")
-        rescue ActiveRecord::RecordNotFound
-          raise KeyError, "Unknown workflow run '#{job_id}'"
+        def find_for_rerun!(job_id)
+          find_logical_run!(job_id).rerun_options
         end
 
         private
 
         attr_reader :limit, :status, :workflow_key
+
+        def find_logical_run!(job_id)
+          initial_job = find_job!(job_id)
+          run_jobs = ([initial_job] + related_jobs_for(initial_job)).uniq(&:id)
+
+          build_logical_run(run_jobs) || raise(KeyError, "Unknown workflow run '#{job_id}'")
+        rescue ActiveRecord::RecordNotFound
+          raise KeyError, "Unknown workflow run '#{job_id}'"
+        end
 
         def logical_job_groups
           jobs_with_related_fragments
@@ -63,7 +71,7 @@ module R3x
             workflow_key: resolved_workflow_key,
             recurring_task:,
             known_workflow: true,
-          ).to_h
+          )
         end
 
         def find_job!(job_id)

@@ -9,7 +9,7 @@ module R3x
         enabled?(solid_queue_in_puma) ? :load : :load_and_schedule
       end
 
-      def boot_server!(solid_queue_in_puma: ENV.fetch("SOLID_QUEUE_IN_PUMA", "true"), boot: Boot)
+      def boot_server!(solid_queue_in_puma: R3x::Env.fetch("SOLID_QUEUE_IN_PUMA") || true, boot: Boot)
         return unless enabled?(solid_queue_in_puma)
 
         boot.load_and_schedule!
@@ -21,15 +21,16 @@ module R3x
       end
 
       def start_jobs_worker!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        env["SOLID_QUEUE_CONFIG"] = "config/queue.worker.yml" if env["SOLID_QUEUE_CONFIG"].to_s.empty?
-        env["SOLID_QUEUE_SKIP_RECURRING"] = "true" if env["SOLID_QUEUE_SKIP_RECURRING"].to_s.empty?
+        env["SOLID_QUEUE_CONFIG"] = "config/queue.worker.yml"
+        env["SOLID_QUEUE_SKIP_RECURRING"] = "true"
 
         boot.load!
         cli.start(argv)
       end
 
       def start_jobs_scheduler!(argv: ARGV, env: ENV, boot: Boot, cli: SolidQueue::Cli)
-        env["SOLID_QUEUE_CONFIG"] = "config/queue.scheduler.yml" if env["SOLID_QUEUE_CONFIG"].to_s.empty?
+        env["SOLID_QUEUE_CONFIG"] = "config/queue.scheduler.yml"
+        env["SOLID_QUEUE_SKIP_RECURRING"] = "false"
 
         boot.load_and_schedule!
         cli.start(argv)
@@ -47,7 +48,7 @@ module R3x
       end
 
       def enabled?(value)
-        ActiveModel::Type::Boolean.new.cast(value)
+        R3x::Env.parse_boolean("SOLID_QUEUE_IN_PUMA", value, false)
       end
     end
   end

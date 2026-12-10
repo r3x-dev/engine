@@ -6,6 +6,22 @@ require "shellwords"
 require "securerandom"
 
 class WorkflowBootTest < ActiveSupport::TestCase
+  test "production web profile renders the dashboard" do
+    # Rails test helpers load flash support, so render in a fresh process.
+    script = <<~'RUBY'
+      response = Rack::MockRequest.new(Rails.application).get("/")
+      abort "Expected GET / to return 200, got #{response.status}" unless response.status == 200
+    RUBY
+
+    output = run_command("bin/rails runner #{Shellwords.escape(script)} 2>&1", env: {
+      "RAILS_ENV"               => "production",
+      "R3X_RUNTIME_PROFILE"     => "web",
+      "R3X_SKIP_VAULT_ENV_LOAD" => "true",
+    })
+
+    assert_predicate $?, :success?, output
+  end
+
   test "server hook does not load workflows when Puma is web-only" do
     script_path = Rails.root.join("tmp/server_hook_test_#{SecureRandom.hex(4)}.rb")
     idle_marker_path = Rails.root.join("tmp/server_idle_#{SecureRandom.hex(4)}.txt")
@@ -14,7 +30,9 @@ class WorkflowBootTest < ActiveSupport::TestCase
     FileUtils.mkdir_p(script_path.dirname)
     File.write(script_path, <<~RUBY)
       require_relative "../config/environment"
-      ENV.delete("R3X_WORKFLOW_PATHS")
+      abort "Web profile did not load Puma" unless defined?(Puma)
+      require_relative "../test/support/test_env_helpers"
+      extend TestEnvHelpers
 
       module R3x
         module Workflow
@@ -32,13 +50,13 @@ class WorkflowBootTest < ActiveSupport::TestCase
         end
       end
 
-      Rails.application.load_server
+      with_env("R3X_WORKFLOW_PATHS" => nil) { Rails.application.load_server }
       File.write(#{idle_marker_path.to_s.inspect}, "1")
     RUBY
 
     command_output = run_command(
       "bundle exec ruby #{Shellwords.escape(script_path.to_s)} 2>&1",
-      env: { "RAILS_ENV" => "production", "SOLID_QUEUE_IN_PUMA" => "false" },
+      env: { "RAILS_ENV" => "production", "R3X_RUNTIME_PROFILE" => "web", "SOLID_QUEUE_IN_PUMA" => "false" },
     )
 
     assert_predicate $?, :success?, "server hook command failed: #{command_output}"
@@ -179,7 +197,10 @@ class WorkflowBootTest < ActiveSupport::TestCase
 
   def run_command(command, env: {}, inject_production_secret: true)
     env = if inject_production_secret && env["RAILS_ENV"] == "production"
-      { "SECRET_KEY_BASE" => "workflow-boot-test-secret" }.merge(env.compact)
+      {
+        "SECRET_KEY_BASE"  => "workflow-boot-test-secret",
+        "R3X_DATABASE_URL" => ActiveRecord::Base.connection_db_config.url,
+      }.merge(env.compact)
     else
       env.compact
     end

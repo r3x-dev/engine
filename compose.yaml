@@ -1,10 +1,13 @@
 services:
   app:
-    image: ${COMPOSE_PROJECT_NAME:?Use ./dockerized.sh}-app
+    image: ${DOCKER_APP_IMAGE:?Use ./dockerized.sh}
     pull_policy: never
     build:
       context: .
       target: dev
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       BUNDLE_PATH: ${DOCKER_BUNDLE_DIR:?Use ./dockerized.sh}
       GEM_HOME: ${DOCKER_BUNDLE_DIR:?Use ./dockerized.sh}
@@ -45,7 +48,7 @@ services:
     command: ['./bin/rails', 'server', '-b', '0.0.0.0']
 
   js-tests:
-    image: gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c
+    image: gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9
     pull_policy: never
     profiles: [test]
     working_dir: /workspace
@@ -64,18 +67,20 @@ services:
     command: ['--test', 'test/javascript/*_test.js']
 
   postgres:
-    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
     pull_policy: never
-    profiles: [postgres]
-    # Tests connect over the Compose network; no host port is needed.
+    # Development and tests connect over the Compose network; no host port is needed.
     environment:
-      POSTGRES_DB: r3x_test
+      POSTGRES_DB: r3x_development
       POSTGRES_PASSWORD: r3x
       POSTGRES_USER: r3x
-    tmpfs:
-      - /var/lib/postgresql
+    volumes:
+      - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U r3x -d r3x_test']
+      test: [
+        'CMD-SHELL',
+        'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"',
+      ]
       interval: 2s
       timeout: 5s
       retries: 15
@@ -101,3 +106,6 @@ services:
         bind:
           create_host_path: false
     command: ['Dockerfile']
+
+volumes:
+  postgres-data:

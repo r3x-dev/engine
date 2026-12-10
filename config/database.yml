@@ -4,25 +4,14 @@
   solid_queue_pool = job_threads.zero? ? 0 : job_threads + 2
 %>
 
-# SQLite. Versions 3.8.0 and up are supported.
-#   gem install sqlite3
-#
-#   Ensure the SQLite 3 gem is defined in your Gemfile
-#   gem "sqlite3"
-#
 default: &default
   # Solid Queue needs extra connections for its supervisor and heartbeat threads.
   max_connections: <%= [rails_max_threads, solid_queue_pool].max %>
-  timeout: 5000
-
-sqlite: &sqlite
-  <<: *default
-  adapter: sqlite3
 
 development:
   primary:
-    <<: *sqlite
-    database: storage/development.sqlite3
+    <<: *default
+    url: postgresql://r3x:r3x@postgres/r3x_development
 
 # Warning: The database defined as "test" will be erased and
 # re-generated from your development database when you run "rake".
@@ -30,21 +19,16 @@ development:
 test:
   primary:
     <<: *default
-    <% if ENV["R3X_TEST_DATABASE_URL"].present? %>
-    url: <%= ENV["R3X_TEST_DATABASE_URL"] %>
-    <% else %>
-    adapter: sqlite3
-    database: storage/test.sqlite3
-    <% end %>
+    url: <%= (R3x::Env.fetch("R3X_TEST_DATABASE_URL") || "postgresql://r3x:r3x@postgres/r3x_test").to_json %>
 
-# Store production database in the storage/ directory, which by default
-# is mounted as a persistent Docker volume in config/deploy.yml.
+# The production URL is required only when Rails boots in production.
+<% if Rails.env.production?
+  production_url = R3x::Env.fetch!("R3X_DATABASE_URL")
+  production_database = ActiveRecord::DatabaseConfigurations::UrlConfig.new("production", "primary", production_url)
+  raise ArgumentError, "R3X_DATABASE_URL must be a PostgreSQL URL" unless production_database.adapter == "postgresql"
+%>
 production:
   primary:
     <<: *default
-    <% if ENV["R3X_DATABASE_URL"].present? %>
-    url: <%= ENV["R3X_DATABASE_URL"] %>
-    <% else %>
-    adapter: sqlite3
-    database: <%= ENV.fetch("R3X_DATABASE_PATH", "storage/production.sqlite3") %>
-    <% end %>
+    url: <%= production_url.to_json %>
+<% end %>
