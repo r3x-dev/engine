@@ -60,7 +60,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ./.github/actions/setup-ruby
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@95fd0e1b72e5147180e7c5f874851236e91365ec
+        with:
+          bundler-cache: 'true'
 
       - name: Lint agent instruction references
         run: bin/lint-r3x
