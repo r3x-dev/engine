@@ -643,8 +643,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
   [150, 151, 200].each do |record_count|
     test "workflow run log panels show the latest entries and truncation for #{record_count} records" do
-      ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-      ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
       entries = record_count.downto(1).map do |number|
         {
           "_time" => (@job.created_at + number.seconds).iso8601,
@@ -658,7 +656,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
         .to_return(status: 200, body: entries.first(151).map(&:to_json).join("\n"))
 
       ["/workflow-runs/#{@job.id}", "/workflow-runs/#{@job.id}/logs"].each do |path|
-        get path
+        with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") { get path }
 
         assert_response :success
         assert_select ".log-entry", count: 150
@@ -670,21 +668,22 @@ class DashboardTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "workflow run logs still report truncation when all loaded records are malformed" do
-    ENV["R3X_LOGS_PROVIDER"] = "victorialogs"
-    ENV["R3X_VICTORIA_LOGS_URL"] = "http://victoria-logs.test:9428"
-    entries = Array.new(151) { { "level" => "trace", "_msg" => "Malformed entry" } }
+  [1, 151].each do |record_count|
+    test "workflow run logs report when all #{record_count} returned records are malformed" do
+      entry = { "_time" => (@job.created_at + 1.second).iso8601, "level" => "trace", "_msg" => "Malformed entry" }
+      body = Array.new(record_count, entry.to_json).join("\n")
 
-    stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
-      .to_return(status: 200, body: entries.map(&:to_json).join("\n"))
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(status: 200, body:)
 
-    get "/workflow-runs/#{@job.id}/logs"
+      with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") { get "/workflow-runs/#{@job.id}/logs" }
 
-    assert_response :success
-    assert_select ".log-entry", count: 0
-    assert_select ".log-tail-notice", text: "Showing up to 150 latest log entries. Older entries are omitted."
-    assert_includes response.body, "No displayable log entries were found in the latest log window."
-    assert_not_includes response.body, "No indexed logs were found"
+      assert_response :success
+      assert_select ".log-entry", count: 0
+      assert_select ".log-tail-notice", count: record_count > 150 ? 1 : 0
+      assert_includes response.body, "No displayable log entries were found in the latest log window."
+      assert_not_includes response.body, "No indexed logs were found"
+    end
   end
 
   test "running workflow run logs show waiting state before first line arrives" do

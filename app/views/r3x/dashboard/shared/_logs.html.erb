@@ -34,7 +34,7 @@
     <div class="empty">Configure <code>R3X_LOGS_PROVIDER</code> to enable dashboard log queries.</div>
   <% elsif logs[:error].present? %>
     <div class="empty">Log query failed: <%= logs[:error] %></div>
-  <% elsif logs[:entries].empty? && logs.fetch(:truncated) %>
+  <% elsif logs[:entries].empty? && logs.fetch(:returned_entry_count).positive? %>
     <div class="empty">No displayable log entries were found in the latest log window.</div>
   <% elsif logs[:entries].empty? %>
     <div class="empty"><%= dashboard_log_state_empty_message(refreshable: local_assigns[:refreshable], empty_message: local_assigns.fetch(:empty_message)) %></div>
