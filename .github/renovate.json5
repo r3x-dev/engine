@@ -148,6 +148,22 @@
       ],
     },
     {
+      description: 'Auto-merge major updates for test-only gems when tests pass',
+      matchManagers: [
+        'bundler',
+      ],
+      matchJsonata: [
+        "$count(depTypes) = 1 and 'test' in depTypes",
+      ],
+      matchUpdateTypes: [
+        'major',
+      ],
+      automerge: true,
+      automergeType: 'branch',
+      automergeStrategy: 'squash',
+      platformAutomerge: false,
+    },
+    {
       description: 'Auto-merge GitHub Actions updates when tests pass',
       matchManagers: [
         'github-actions',
