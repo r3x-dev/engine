@@ -9,6 +9,8 @@ module R3x
       self.queue_adapter = :good_job
 
       def perform(class_name, arguments, workflow_job_id:, queue_name:, priority:)
+        return if GoodJob::Job.exists?(id: workflow_job_id, job_class: class_name)
+
         workflow_class = class_name.constantize
         unless workflow_class < R3x::Workflow::Base
           raise ArgumentError, "Not a workflow class: #{class_name}"

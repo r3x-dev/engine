@@ -195,10 +195,9 @@ Rerun on a failed run starts a **new run from the beginning** with the original
 trigger and inputs. It does not resume a saved step or undo previous deliveries.
 Requests reserve their workflow's Active Job ID before admission so concurrent
 starts, retries and continuations remain associated with the correct run.
-Requests are not automatically retried.
-Check workflow history and worker logs before manually retrying a failed or interrupted
-request. A worker crash after admission can leave an unfinished request even though its
-workflow was queued, so retrying that request can enqueue another run.
+GoodJob can pick up an interrupted request again. If its reserved workflow run is still
+recorded, the worker completes the request without enqueueing another run.
+Check workflow history and worker logs before submitting a new request after a failure.
 
 Before deploying this request format, pause dashboard run submissions and finish
 pending admission requests with the old workers. Do not mix old and new web/worker

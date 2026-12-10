@@ -556,10 +556,13 @@ class DashboardTest < ActionDispatch::IntegrationTest
     failed.executions.create!(job_class: workflow.name, queue_name: "replay", serialized_params: failed.serialized_params,
       created_at: 4.minutes.ago, finished_at: 3.minutes.ago)
     retry_params = failed.serialized_params.merge("arguments" => ["manual:retry"], "queue_name" => "retry", "priority" => 5, "resumptions" => 1)
+    failed.executions.create!(job_class: workflow.name, queue_name: "retry", serialized_params: retry_params,
+      created_at: 2.minutes.ago, finished_at: 30.seconds.ago)
     failed.update!(serialized_params: retry_params, queue_name: "retry", priority: 5, error: "boom", finished_at: 30.seconds.ago)
 
     get "/workflow-runs/#{failed.id}"
 
+    assert_select "code[title=?]", original_input.first
     assert_select "form[action=?][method=post] button", "/workflow-runs/#{failed.id}/rerun", text: /Rerun from start/
 
     assert_difference -> { Dashboard::EnqueueRequest.for_workflow([workflow.name]).count }, 1 do

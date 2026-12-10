@@ -43,7 +43,7 @@ module R3x
           raise KeyError, "Workflow run is not failed" unless job.status == "failed"
 
           # GoodJob updates the job row on retry, but each execution keeps its input.
-          params = job.executions.order(:created_at, :id).pick(:serialized_params) || job.serialized_params
+          params = job.initial_serialized_params
 
           {
             workflow_key:,

@@ -6,6 +6,31 @@ require "shellwords"
 require "securerandom"
 
 class WorkflowBootTest < ActiveSupport::TestCase
+  test "combined Puma checks the effective pool size from the database URL" do
+    database_url = URI.parse(ActiveRecord::Base.connection_db_config.url)
+    options = URI.decode_www_form(database_url.query.to_s).to_h
+    command = %(bundle exec ruby -e 'require "./config/environment"; Rails.application.load_server' 2>&1)
+    env = {
+      "RAILS_ENV"               => "production",
+      "R3X_JOBS_IN_PUMA"        => "true",
+      "R3X_SKIP_VAULT_ENV_LOAD" => "true",
+      "R3X_WORKFLOW_PATHS"      => Rails.root.join("test/fixtures/workflows").to_s,
+      "RAILS_MAX_THREADS"       => "1",
+      "GOOD_JOB_QUEUES"         => "one:2;two:2",
+    }
+
+    database_url.query = URI.encode_www_form(options.merge("max_connections" => "2"))
+    output = run_command(command, env: env.merge("R3X_DATABASE_URL" => database_url.to_s))
+
+    assert_not_predicate $?, :success?, output
+    assert_includes output, "GoodJob needs 8 database connections"
+
+    database_url.query = URI.encode_www_form(options.merge("max_connections" => "8"))
+    output = run_command(command, env: env.merge("R3X_DATABASE_URL" => database_url.to_s))
+
+    assert_predicate $?, :success?, output
+  end
+
   test "production web profile renders the dashboard" do
     # Rails test helpers load flash support, so render in a fresh process.
     script = <<~'RUBY'

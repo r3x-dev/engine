@@ -70,6 +70,20 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
     assert_empty workflow_jobs
   end
 
+  test "recovery completes an interrupted request whose workflow was already enqueued" do
+    arguments = ["manual:manual"]
+    request = enqueue_request(arguments)
+    request.update!(performed_at: 1.minute.ago)
+    workflow = Workflows::AdmissionWorkflow.new(*arguments)
+    workflow.job_id = request.workflow_job_id
+    original_run = GoodJob::Job.enqueue(workflow)
+
+    perform(request)
+
+    assert_equal "finished", request.reload.status
+    assert_equal original_run.id, workflow_jobs.sole.id
+  end
+
   test "a real enqueue callback abort is visible as an admission failure" do
     request = enqueue_request(["abort"])
 

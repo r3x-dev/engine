@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "../lib/r3x/env"
+require_relative "good_job_pool"
+require_relative "good_job_shutdown"
 
 # This configuration file will be evaluated by Puma. The top-level methods that
 # are invoked here are part of Puma's configuration DSL. For more information
@@ -29,7 +31,7 @@ require_relative "../lib/r3x/env"
 # Any libraries that use a connection pool or another resource pool should
 # be configured to provide at least as many connections as the number of
 # threads. This includes Active Record's `pool` parameter in `database.yml`.
-threads_count = ENV.fetch("RAILS_MAX_THREADS", 3)
+threads_count = R3x::GoodJobPool.puma_threads
 threads threads_count, threads_count
 
 jobs_in_puma = R3x::Env.fetch_boolean("R3X_JOBS_IN_PUMA", true)
@@ -44,6 +46,12 @@ plugin :tmp_restart
 if jobs_in_puma
   cluster do
     preload_app!
+    shutdown_timeout = R3x::GoodJobShutdown.timeout
+    if shutdown_timeout.negative?
+      raise ArgumentError, "Clustered Puma with GoodJob requires a nonnegative GOOD_JOB_SHUTDOWN_TIMEOUT"
+    end
+
+    worker_shutdown_timeout Puma::Configuration::DEFAULTS.fetch(:worker_shutdown_timeout) + shutdown_timeout
     before_worker_boot { GoodJob.capsule.start }
     before_worker_shutdown { GoodJob.capsule.shutdown }
   end
@@ -51,7 +59,7 @@ if jobs_in_puma
   single do
     after_booted { GoodJob.capsule.start }
     # Puma may invoke these callbacks from a signal trap.
-    shutdown_jobs = -> { Thread.new { GoodJob.capsule.shutdown }.value } # rubocop:disable ThreadSafety/NewThread
+    shutdown_jobs = ->(*) { Thread.new { GoodJob.capsule.shutdown }.value } # rubocop:disable ThreadSafety/NewThread
     after_stopped(&shutdown_jobs)
     before_restart(&shutdown_jobs)
   end
