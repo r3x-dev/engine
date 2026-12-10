@@ -226,17 +226,6 @@ module R3x
       assert_includes error.message, "use either timezone: or a timezone embedded in cron, not both"
     end
 
-    test "unknown trigger type raises error" do
-      assert_raises(ArgumentError) do
-        Class.new(R3x::Workflow::Base) do
-          def self.name
-            "Test"
-          end
-          trigger :unknown
-        end
-      end
-    end
-
     test "triggers returns all registered triggers" do
       klass = Class.new(R3x::Workflow::Base) do
         def self.name
@@ -282,11 +271,11 @@ module R3x
           def self.name
             "Test"
           end
-          trigger :nonexistent
+          trigger :unknown
         end
       end
 
-      assert_match(/Unknown trigger type: nonexistent/, error.message)
+      assert_match(/Unknown trigger type: unknown/, error.message)
       assert_match(/Supported types:.*:schedule/, error.message)
     end
   end

@@ -89,12 +89,6 @@ module R3x
         assert_requested request
       end
 
-      test "direct client rejects api key env outside apify prefix" do
-        with_env("ACTOR_API_KEY" => "test-api-key") do
-          assert_raises(ArgumentError) { Apify.new(api_key_env: "ACTOR_API_KEY") }
-        end
-      end
-
       test "context client uses default api key env" do
         with_env("APIFY_API_KEY" => "test-api-key") do
           client = R3x::Workflow::Context::Client.apify

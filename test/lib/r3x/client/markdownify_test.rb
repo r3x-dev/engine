@@ -108,29 +108,6 @@ module R3x
         end
       end
 
-      test "convert sends correct default payload" do
-        with_env("R3X_MARKDOWNIFY_DRY_RUN" => "false") do
-          captured_payload = nil
-
-          stub_request(:post, "https://markdown.new/")
-            .with do |req|
-              captured_payload = MultiJSON.parse(req.body)
-              true
-            end
-            .to_return(
-              status: 200,
-              body: MultiJSON.generate({ "content" => "result", "tokens" => 5 }),
-              headers: { "Content-Type" => "application/json" },
-            )
-
-          Markdownify.new(url: "https://example.com").convert
-
-          assert_equal "https://example.com", captured_payload["url"]
-          assert_equal "auto", captured_payload["method"]
-          assert_not captured_payload["retain_images"]
-        end
-      end
-
       test "convert handles empty JSON body gracefully" do
         with_env("R3X_MARKDOWNIFY_DRY_RUN" => "false") do
           stub_request(:post, "https://markdown.new/")

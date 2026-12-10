@@ -12,18 +12,6 @@ module RuboCop
           @config = RuboCop::Config.new("R3x/AvoidRedundantEnvPresence" => { "Enabled" => true })
         end
 
-        def test_fetch_with_presence
-          assert_offense('R3x::Env.fetch("R3X_FOO").presence')
-        end
-
-        def test_fetch_bang_with_presence
-          assert_offense('R3x::Env.fetch!("R3X_FOO").presence')
-        end
-
-        def test_secure_fetch_with_presence
-          assert_offense('R3x::Env.secure_fetch("R3X_FOO", prefix: "R3X_").presence')
-        end
-
         def test_fetch_without_presence
           refute_offense('R3x::Env.fetch("R3X_FOO")')
         end
@@ -54,12 +42,6 @@ module RuboCop
 
         private
 
-        def assert_offense(source)
-          offenses = investigate(source)
-
-          assert_equal 1, offenses.size, "Expected one offense for: #{source}"
-        end
-
         def refute_offense(source)
           offenses = investigate(source)
 
@@ -72,7 +54,7 @@ module RuboCop
           commissioner = RuboCop::Cop::Commissioner.new([cop])
           offenses = commissioner.investigate(processed_source).offenses
 
-          flunk "Expected offenses to autocorrect for: #{source}" if offenses.empty?
+          assert_equal 1, offenses.size, "Expected one offense for: #{source}"
 
           corrected_source = offenses.first.corrector.process
 

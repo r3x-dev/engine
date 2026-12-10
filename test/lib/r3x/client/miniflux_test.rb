@@ -58,27 +58,12 @@ module R3x
         })
 
         result = with_client_env do
-          Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY").entries
+          Miniflux.new.entries
         end
 
         assert_equal 1, result["total"]
         assert_equal "Hello", result.dig("entries", 0, "title")
         assert_equal "preserved", result["upstream_field"]
-      end
-
-      test "entries uses default env names without constructor arguments" do
-        stub_entries_request("/v1/entries", query: {
-          "status"    => "unread",
-          "limit"     => "20",
-          "order"     => "published_at",
-          "direction" => "desc",
-        })
-
-        result = with_client_env do
-          Miniflux.new.entries
-        end
-
-        assert_equal 1, result["total"]
       end
 
       test "entries supports custom env names with miniflux prefixes" do

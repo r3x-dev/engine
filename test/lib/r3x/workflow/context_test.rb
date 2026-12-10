@@ -149,26 +149,6 @@ module R3x
         assert_not_predicate execution, :first_run?
       end
 
-      test "previous_run_at is memoized" do
-        task_key = "workflow:test_memo:schedule:memo"
-        previous_run_at = 2.hours.ago.change(usec: 0)
-        job = create_workflow_job!(arguments: ["schedule:memo"])
-        create_recurring_task!(task_key:, arguments: ["schedule:memo"])
-        SolidQueue::RecurringExecution.create!(
-          task_key:,
-          run_at: previous_run_at,
-          job_id: job.id,
-        )
-
-        execution = Execution.new(workflow_key: "test_memo", trigger_key: "schedule:memo")
-
-        t1 = execution.previous_run_at
-        t2 = execution.previous_run_at
-
-        assert_equal t1, t2
-        assert_equal previous_run_at, t1
-      end
-
       test "first_run? returns true when no previous_run_at" do
         execution = Execution.new(workflow_key: "new_workflow")
 

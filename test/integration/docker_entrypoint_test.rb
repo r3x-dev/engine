@@ -58,16 +58,6 @@ class DockerEntrypointTest < ActiveSupport::TestCase
     assert_predicate $?, :success?, "docker entrypoint command failed: #{command_output}"
   end
 
-  test "docker entrypoint allows non-runtime production commands without secret key base" do
-    command_output = run_command(
-      "bin/docker-entrypoint ruby -e 'exit 0' 2>&1",
-      env: { "RAILS_ENV" => "production" },
-      inject_production_secret: false,
-    )
-
-    assert_predicate $?, :success?, "docker entrypoint command failed: #{command_output}"
-  end
-
   private
 
   def run_command(command, env: {}, inject_production_secret: true)

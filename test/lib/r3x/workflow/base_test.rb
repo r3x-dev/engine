@@ -88,24 +88,6 @@ module R3x
       assert_equal "manual", result["trigger_type"]
     end
 
-    test "perform exposes ctx helper to workflows" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::ContextHelper"
-        end
-
-        trigger :manual
-
-        def run
-          { "trigger_type" => ctx.trigger.type.to_s }
-        end
-      end
-
-      result = workflow_class.perform_now(workflow_class.triggers.first.unique_key)
-
-      assert_equal "manual", result["trigger_type"]
-    end
-
     test "on_complete runs after successful run" do
       events = []
       workflow_class = Class.new(R3x::Workflow::Base) do

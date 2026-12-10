@@ -12,26 +12,6 @@ module RuboCop
           @config = RuboCop::Config.new("R3x/PreferHttpxResponseJson" => { "Enabled" => true })
         end
 
-        test "flags MultiJSON.parse on response.body" do
-          assert_offense("MultiJSON.parse(response.body)")
-        end
-
-        test "flags MultiJSON.parse on response.body.to_s" do
-          assert_offense("MultiJSON.parse(response.body.to_s)")
-        end
-
-        test "flags MultiJSON.load on res.body" do
-          assert_offense("MultiJSON.load(res.body)")
-        end
-
-        test "flags MultiJSON.parse on HTTPX.get.body" do
-          assert_offense('MultiJSON.parse(HTTPX.get("url").body)')
-        end
-
-        test "flags MultiJSON.parse on @response.body.to_s" do
-          assert_offense("MultiJSON.parse(@response.body.to_s)")
-        end
-
         test "flags MultiJSON.parse on http_response.body" do
           assert_offense("MultiJSON.parse(http_response.body)")
         end
@@ -100,7 +80,7 @@ module RuboCop
           commissioner = RuboCop::Cop::Commissioner.new([cop])
           offenses = commissioner.investigate(processed_source).offenses
 
-          flunk "Expected offenses to autocorrect for: #{source}" if offenses.empty?
+          assert_equal 1, offenses.size, "Expected one offense for: #{source}"
 
           corrected_source = offenses.first.corrector.process
 

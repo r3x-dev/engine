@@ -12,10 +12,6 @@ module RuboCop
           @config = RuboCop::Config.new("R3x/TopLevelGoogleConstants" => { "Enabled" => true })
         end
 
-        def test_flags_unqualified_google_apis_reference
-          assert_offense("Google::Apis::SheetsV4::SheetsService.new")
-        end
-
         def test_flags_unqualified_google_auth_reference
           assert_offense("Google::Auth::Credentials.new")
         end
@@ -91,7 +87,7 @@ module RuboCop
           commissioner = RuboCop::Cop::Commissioner.new([cop])
           offenses = commissioner.investigate(processed_source).offenses
 
-          flunk "Expected offenses to autocorrect for: #{source}" if offenses.empty?
+          assert_equal 1, offenses.size, "Expected one offense for: #{source}"
 
           corrected_source = offenses.first.corrector.process
 

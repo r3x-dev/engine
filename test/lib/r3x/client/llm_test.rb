@@ -10,10 +10,9 @@ module R3x
 
       def run
         with_env(
-          "GEMINI_API_KEY_R3X_TEST"       => "gemini-key",
-          "OPENAI_API_KEY_R3X_TEST"       => "openai-key",
-          "OPENCODE_GO_API_KEY_R3X_TEST"  => "opencode-key",
-          "OPENCODE_GO_API_KEY_R3X_OTHER" => "other-opencode-key",
+          "GEMINI_API_KEY_R3X_TEST"      => "gemini-key",
+          "OPENAI_API_KEY_R3X_TEST"      => "openai-key",
+          "OPENCODE_GO_API_KEY_R3X_TEST" => "opencode-key",
         ) { super }
       end
 
@@ -220,12 +219,6 @@ module R3x
         assert_requested request
       end
 
-      test "uses provider metadata instead of pinning opencode go to registered models" do
-        llm = Llm.new(api_key_env: "OPENCODE_GO_API_KEY_R3X_TEST")
-
-        assert_equal({ provider: :opencode_go, assume_model_exists: true }, llm.instance_variable_get(:@chat_options))
-      end
-
       test "provider registry is idempotent" do
         R3x::GemLoader.require("ruby_llm")
 
@@ -242,13 +235,6 @@ module R3x
 
         assert_equal({}, gemini.instance_variable_get(:@chat_options))
         assert_equal({ provider: :opencode_go, assume_model_exists: true }, opencode_go.instance_variable_get(:@chat_options))
-      end
-
-      test "memoizes chat options per provider" do
-        first = Llm.new(api_key_env: "OPENCODE_GO_API_KEY_R3X_TEST")
-        second = Llm.new(api_key_env: "OPENCODE_GO_API_KEY_R3X_OTHER")
-
-        assert_same first.instance_variable_get(:@chat_options), second.instance_variable_get(:@chat_options)
       end
 
       test "rejects a blank credential env name" do

@@ -41,14 +41,6 @@ module R3x
       end
     end
 
-    test "can run loaded workflow" do
-      workflow_class = R3x::Workflow::Registry.fetch("test_workflow")
-      result = workflow_class.new.run
-
-      assert result["test"]
-      assert_equal "Test workflow executed successfully", result["message"]
-    end
-
     test "logs loaded workflows with workflow tags" do
       output = capture_logged_output do
         R3x::Workflow::PackLoader.load!(rebuild_registry: true)

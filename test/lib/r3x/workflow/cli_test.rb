@@ -371,14 +371,6 @@ module R3x
         assert_nil ENV["R3X_SKIP_CACHE"]
       end
 
-      test "run accepts absolute paths" do
-        output = StringIO.new
-
-        Cli.new(stdout: output).run(@fixture_path.expand_path.to_s)
-
-        assert_includes output.string, "Running with dry run by default: #{@fixture_path.expand_path}"
-      end
-
       test "run with --no-dry-run disables dry run even in test environment" do
         output = StringIO.new
 

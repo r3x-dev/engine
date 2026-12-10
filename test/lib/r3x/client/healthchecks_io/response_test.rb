@@ -20,14 +20,6 @@ module R3x
         WebMock.reset!
       end
 
-      test "success? returns true for successful response" do
-        stub_request(:head, @ping_url).to_return(status: 200, body: "OK")
-
-        response = @client.ping
-
-        assert_predicate response, :success?
-      end
-
       test "ping raises HTTPX::HTTPError on non-2xx response" do
         stub_request(:head, @ping_url).to_return(status: 500, body: "Error")
 

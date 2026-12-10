@@ -128,12 +128,6 @@ module R3x
         end
       end
 
-      test "verify_ssl true by default" do
-        client = Http.new
-
-        assert_not_nil client
-      end
-
       test "verify_ssl false creates connection without verification" do
         stub_request(:get, "https://selfsigned.lan/snapshot")
           .to_return(status: 200, body: "image-data")

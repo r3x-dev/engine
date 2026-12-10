@@ -418,7 +418,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Runs"
     assert_includes response.body, "Failed"
     assert_includes response.body, "boom"
-    assert_includes response.body, "Open run"
     assert_equal ["Open run"], css_select("tbody tr td:last-child a.button.subtle").map { |link| link.text.strip }.uniq
     assert_equal ["Open run"], css_select("tbody tr").map { |row| row.css("td").last.text.squish }.uniq
     assert_equal 1, css_select("tbody tr .pill.danger[title='boom']").size
@@ -447,7 +446,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "Advanced details"
       assert_includes response.body, "stack line 1"
       assert_includes response.body, "Overview"
-      assert_includes response.body, 'class="panel stack panel-spaced"'
       assert_match(/<dt>Finished<\/dt>\s*<dd><time[^>]*>\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2}/, response.body)
     end
   end
@@ -614,12 +612,11 @@ class DashboardTest < ActionDispatch::IntegrationTest
       get "/workflow-runs/#{@job.id}"
 
       assert_response :success
-      assert_includes response.body, "Running workflow trigger_type=schedule"
-      assert_includes response.body, "12:00:01"
-      assert_includes response.body, "log-time"
-      assert_includes response.body, "log-message"
-      assert_includes response.body, "log-level"
-      assert_includes response.body, "INFO"
+      assert_select "#run-logs .log-entry" do
+        assert_select ".log-message", text: "Running workflow trigger_type=schedule"
+        assert_select ".log-time", text: "12:00:01"
+        assert_select ".log-level", text: "INFO"
+      end
       assert_not_includes response.body, "log-meta"
       assert_not_includes response.body, "r3x-jobs-123 / app"
       assert_not_includes response.body, "[r3x.run_active_job_id="
