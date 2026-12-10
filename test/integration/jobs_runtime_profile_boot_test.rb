@@ -2,9 +2,51 @@
 
 require "test_helper"
 require "multi_json"
+require "open3"
 require "shellwords"
+require "tmpdir"
 
 class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
+  test "worker sizing from dotenv is reflected in GoodJob and the database pool" do
+    Dir.mktmpdir do |directory|
+      File.write(File.join(directory, ".env"), "JOB_THREADS=12\nJOB_CONCURRENCY=2\n")
+      script = <<~RUBY
+        require #{Rails.root.join("config/environment").to_s.inspect}
+        puts [GoodJob.configuration.threads, GoodJob.configuration.subprocesses, ActiveRecord::Base.connection_pool.size].join(",")
+      RUBY
+
+      output, status = Open3.capture2e({
+        "RAILS_ENV"               => "test",
+        "R3X_RUNTIME_PROFILE"     => "jobs",
+        "R3X_SKIP_VAULT_ENV_LOAD" => "true",
+        "RAILS_MAX_THREADS"       => "5",
+        "JOB_THREADS"             => nil,
+        "JOB_CONCURRENCY"         => nil,
+        "GOOD_JOB_QUEUES"         => nil,
+      }, RbConfig.ruby, "-e", script, chdir: directory)
+
+      assert_predicate status, :success?, output
+      assert_equal "12,2,15", output.lines.last.strip
+    end
+  end
+
+  test "worker rejects CLI threads that exceed its database pool" do
+    output, status = start_worker(ActiveRecord::Base.connection_db_config.url)
+
+    assert_not_predicate status, :success?, output
+    assert_includes output, "GoodJob needs 15 database connections"
+  end
+
+  test "worker accepts CLI thread sizing with an unlimited database pool" do
+    url = URI.parse(ActiveRecord::Base.connection_db_config.url)
+    options = URI.decode_www_form(url.query.to_s).to_h
+    url.query = URI.encode_www_form(options.merge("max_connections" => "-1"))
+
+    output, status = start_worker(url.to_s)
+
+    assert_predicate status, :success?, output
+  end
+
   test "production jobs profile boots workflow runtime without loading web classes" do
     script = <<~RUBY
       require "multi_json"
@@ -42,6 +84,18 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
   end
 
   private
+
+  def start_worker(database_url)
+    Open3.capture2e({
+      "RAILS_ENV"               => "test",
+      "R3X_SKIP_VAULT_ENV_LOAD" => "true",
+      "R3X_WORKFLOW_PATHS"      => Rails.root.join("test/fixtures/workflows").to_s,
+      "R3X_TEST_DATABASE_URL"   => database_url,
+      "RAILS_MAX_THREADS"       => "5",
+      "JOB_THREADS"             => "3",
+      "JOB_CONCURRENCY"         => "1",
+    }, "bin/jobs-worker", "start", "--threads=12", "--queues=pool_validation_test", "--idle-timeout=1")
+  end
 
   def run_command(script)
     env = {

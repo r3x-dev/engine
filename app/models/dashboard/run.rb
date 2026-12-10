@@ -10,6 +10,7 @@ module Dashboard
 
     has_one :waiting_claim, -> { waiting }, class_name: "GoodJob::ConcurrencyClaim", foreign_key: :job_id
     attribute :first_attempt_at, :datetime
+    attribute :first_attempt_params, :jsonb
     attribute :failure_backtrace, :string, array: true
 
     has_many :executions, class_name: "GoodJob::Execution", foreign_key: :active_job_id
@@ -17,7 +18,12 @@ module Dashboard
     scope :dashboard_visible, ->(class_names) { where(job_class: Array(class_names).compact_blank) }
     scope :direct_workflows, -> { where("job_class LIKE ?", "Workflows::%") }
     scope :with_first_attempt, -> do
-      select("good_jobs.*", "(SELECT MIN(created_at) FROM good_job_executions WHERE active_job_id = good_jobs.id) AS first_attempt_at")
+      first_attempt = GoodJob::Execution.where("good_job_executions.active_job_id = good_jobs.id").order(:created_at, :id).limit(1)
+      select(
+        "good_jobs.*",
+        "(#{first_attempt.select(:created_at).to_sql}) AS first_attempt_at",
+        "(#{first_attempt.select(:serialized_params).to_sql}) AS first_attempt_params",
+      )
     end
 
     class EnqueueError < StandardError; end
@@ -220,8 +226,12 @@ module Dashboard
       { error_class:, message:, backtrace: }
     end
 
+    def initial_serialized_params
+      first_attempt_params || serialized_params
+    end
+
     def workflow_arguments
-      @workflow_arguments ||= self.class.normalize_arguments(serialized_params.fetch("arguments"))
+      @workflow_arguments ||= self.class.normalize_arguments(initial_serialized_params.fetch("arguments"))
     end
 
     def trigger_key

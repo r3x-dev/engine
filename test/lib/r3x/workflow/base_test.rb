@@ -4,6 +4,25 @@ require "test_helper"
 
 module R3x
   class WorkflowBaseTest < ActiveSupport::TestCase
+    class InterruptedWorkflow < Workflow::Base
+      retry_on StandardError
+
+      def run
+        :would_repeat_write
+      end
+    end
+
+    test "an abandoned GoodJob attempt fails before workflow code or retry handlers run" do
+      job = GoodJob::Job.enqueue(InterruptedWorkflow.new)
+      job.update!(performed_at: 1.minute.ago)
+
+      result = job.perform(lock_id: nil)
+
+      assert_instance_of GoodJob::InterruptError, result.unhandled_error
+      assert_predicate job.reload, :finished_at?
+      assert_includes job.error, "GoodJob::InterruptError"
+    end
+
     # Default trigger behavior tests
 
     test "returns default Manual trigger when no triggers declared" do

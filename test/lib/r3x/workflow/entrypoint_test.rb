@@ -6,6 +6,15 @@ require "good_job/cli"
 module R3x
   module Workflow
     class EntrypointTest < ActiveSupport::TestCase
+      test "GoodJob logs cron dispatch failures reported by its task observer" do
+        error = ActiveRecord::ConnectionNotEstablished.new("cron database unavailable")
+
+        logs = capture_logged_output { GoodJob::CronManager.task_observer(Time.current, nil, error) }
+
+        assert_includes logs, "GoodJob background task failed"
+        assert_includes logs, "cron database unavailable"
+      end
+
       test "web-only boot skips workflow loading" do
         Boot.expects(:load_and_schedule!).never
 

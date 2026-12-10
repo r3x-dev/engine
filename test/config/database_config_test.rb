@@ -6,7 +6,7 @@ class DatabaseConfigTest < ActiveSupport::TestCase
   test "uses enough connections for GoodJob worker threads" do
     Rails.stubs(:env).returns(ActiveSupport::EnvironmentInquirer.new("production"))
     R3x::RuntimeProfile.stubs(:current).returns("jobs")
-    Rails.application.config.good_job.stubs(:threads).returns(4)
+    GoodJob.configuration.stubs(:threads).returns(4)
 
     with_env("RAILS_MAX_THREADS" => "1", "R3X_JOBS_IN_PUMA" => "false", "R3X_DATABASE_URL" => "postgres://localhost/r3x") do
       production = database_config.fetch("production")
@@ -15,8 +15,16 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     end
   end
 
+  test "sizes the jobs pool for the largest subprocess queue group" do
+    R3x::RuntimeProfile.stubs(:current).returns("jobs")
+
+    with_env("RAILS_MAX_THREADS" => "1", "GOOD_JOB_QUEUES" => "first:3;second:4|third:5") do
+      assert_equal 10, database_config.fetch("development").fetch("primary").fetch("max_connections")
+    end
+  end
+
   test "reserves connections for both Puma and GoodJob in the combined server" do
-    Rails.application.config.good_job.stubs(:threads).returns(4)
+    GoodJob.configuration.stubs(:threads).returns(4)
 
     with_env("RAILS_MAX_THREADS" => "7", "R3X_JOBS_IN_PUMA" => nil) do
       development = database_config.fetch("development")

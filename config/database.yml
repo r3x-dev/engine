@@ -1,11 +1,9 @@
 <%
   rails_max_threads = Integer(ENV.fetch("RAILS_MAX_THREADS", 5))
-  # GoodJob needs connections for executor threads and utility tasks.
-  good_job_pool = Rails.application.config.good_job.threads + 3
   max_connections = if R3x::RuntimeProfile.jobs?
-    [rails_max_threads, good_job_pool].max
+    [rails_max_threads, R3x::GoodJobPool.required_connections(GoodJob.configuration, fork_workers: true)].max
   elsif !R3x::RuntimeProfile.headless? && R3x::Env.fetch_boolean("R3X_JOBS_IN_PUMA", true)
-    rails_max_threads + good_job_pool
+    R3x::GoodJobPool.puma_connections
   else
     rails_max_threads
   end

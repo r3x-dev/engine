@@ -17,6 +17,16 @@ module R3x
         end
       end
 
+      def perform_now
+        if GoodJob::CurrentThread.active_job_id == job_id && (interrupted_at = GoodJob::CurrentThread.execution_interrupted)
+          # Stop before Active Job's retry handlers or workflow callbacks can replay the attempt.
+          raise GoodJob::InterruptError, "Worker stopped during the attempt started at #{interrupted_at}. " \
+            "Reconcile external writes before rerunning."
+        end
+
+        super
+      end
+
       def perform(trigger_key = nil, trigger_payload: nil)
         with_log_tags(*workflow_log_tags(trigger_key)) do
           @ctx = R3x::Workflow::Executor.build_context(
