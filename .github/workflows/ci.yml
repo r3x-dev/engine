@@ -39,7 +39,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ./.github/actions/setup-ruby
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@fc173cf3564e77a903814d48d7b683d06433a77d
+        with:
+          bundler-cache: 'true'
 
       - name: Scan for common Rails security vulnerabilities using static analysis
         run: bin/brakeman --no-pager
@@ -60,7 +62,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ./.github/actions/setup-ruby
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@fc173cf3564e77a903814d48d7b683d06433a77d
+        with:
+          bundler-cache: 'true'
 
       - name: Lint agent instruction references
         run: bin/lint-r3x
@@ -96,7 +100,9 @@ jobs:
           dprint-version: ${{ steps.dprint-version.outputs.value }}
 
       - name: Set up Ruby
-        uses: ./.github/actions/setup-ruby
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@fc173cf3564e77a903814d48d7b683d06433a77d
+        with:
+          bundler-cache: 'true'
 
       - name: Prepare RuboCop cache
         uses: actions/cache@v6
@@ -145,7 +151,9 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ./.github/actions/setup-ruby
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@fc173cf3564e77a903814d48d7b683d06433a77d
+        with:
+          bundler-cache: 'true'
 
       - name: Set up Node.js
         uses: actions/setup-node@v7

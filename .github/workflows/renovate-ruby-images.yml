@@ -23,12 +23,6 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Set up Ruby
-        id: ruby
-        uses: ./.github/actions/setup-ruby
-        with:
-          bundler-cache: 'false'
-
       - name: Log in to DHI
         uses: docker/login-action@v4
         with:
@@ -37,15 +31,17 @@ jobs:
           password: ${{ secrets.DHI_TOKEN }}
 
       - name: Align Dockerfile Ruby image digests
-        env:
-          RUBY_VERSION: ${{ steps.ruby.outputs.ruby-version }}
         run: |
           require "json"
           require "open3"
 
-          ruby_version = ENV.fetch("RUBY_VERSION")
           dockerfile = "Dockerfile"
           contents = File.read(dockerfile)
+          ruby_versions = contents.scan(/^ARG RUBY_VERSION=(.*)$/).flatten
+          ruby_version = ruby_versions.first
+          unless ruby_versions.one? && ruby_version.match?(/\A[0-9]+\.[0-9]+\.[0-9]+\z/)
+            abort "Dockerfile must contain exactly one ARG RUBY_VERSION=x.y.z."
+          end
 
           { "-dev" => "build-base", "" => "runtime" }.each do |suffix, stage|
             image = "dhi.io/ruby:#{ruby_version}-debian13#{suffix}"
