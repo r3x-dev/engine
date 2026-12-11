@@ -83,7 +83,7 @@ OpenCode Go uses its registered Chat Completions adapter. For custom providers, 
 
 ## Typed decisions
 
-Use `judge(input, model:, questions:, with: nil)` for fixed typed choices,
+Use `judge(input, model:, questions:, images: [], resolution: nil)` for fixed typed choices,
 probabilities or ordered scores. Use generative structured output for arbitrary field
 extraction. Answers are native RubyLLM judgment objects; do not silently substitute
 a category when a provider refuses or returns malformed data.
@@ -92,9 +92,9 @@ a category when a provider refuses or returns malformed data.
 environment: dry run does not disable it. It shares LLM retry/error translation.
 Provider attachment support differs:
 
-- OpenAI uses the Decisions API. Pass images using `with:`, including ordered
-  arrays. Use `RubyLLM::Attachment.new(source, resolution: :high)` when small text
-  needs high detail.
+- OpenAI uses the Decisions API. Pass raw image bytes in order, e.g.
+  `images: [front_bytes, back_bytes]`. Set `resolution: :high` for all images
+  in the request when small text needs high detail.
 - Cloudflare Clef uses the lazy System One adapter for text/JSON input without image
   attachments. Use `judge`; `message` / `classify` remain generative APIs.
 

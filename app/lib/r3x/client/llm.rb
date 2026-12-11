@@ -48,9 +48,7 @@ module R3x
       end
 
       def analyze_image(image_bytes, prompt:, model:, schema: nil, thinking_effort: nil)
-        image = StringIO.new(image_bytes).tap { it.set_encoding(Encoding::BINARY) }
-
-        ask_model(model:, prompt:, schema:, thinking_effort:, attachments: [image])
+        ask_model(model:, prompt:, schema:, thinking_effort:, attachments: [wrap_image(image_bytes)])
       end
 
       def message(model:, prompt:, schema: nil, thinking_effort: nil)
@@ -61,13 +59,20 @@ module R3x
         Classifier.new(method(:message)).classify(...)
       end
 
-      def judge(input, model:, questions:, with: nil)
-        with_transient_errors { llm_context.judge(input, model:, questions:, with:, **chat_options) }
+      def judge(input, model:, questions:, images: [], resolution: nil)
+        attachments = images.map { |bytes| wrap_image(bytes, resolution:) }
+        with_transient_errors do
+          llm_context.judge(input, model:, questions:, with: attachments.presence, **chat_options)
+        end
       end
 
       private
 
       attr_reader :llm_context, :chat_options
+
+      def wrap_image(bytes, resolution: nil)
+        RubyLLM::Attachment.new(StringIO.new(bytes, "rb"), resolution:)
+      end
 
       def credentials_for(api_key_env)
         base_name, suffix = api_key_env.partition(CREDENTIAL_SUFFIX)
