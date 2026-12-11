@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: zewelor/docker-images/.github/actions/setup-project-ruby@fc173cf3564e77a903814d48d7b683d06433a77d
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@7e1e68c659996d436caba571c8ca1a810df843d9 # v1.0.0
         with:
           bundler-cache: 'true'
 
@@ -62,7 +62,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: zewelor/docker-images/.github/actions/setup-project-ruby@fc173cf3564e77a903814d48d7b683d06433a77d
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@7e1e68c659996d436caba571c8ca1a810df843d9 # v1.0.0
         with:
           bundler-cache: 'true'
 
@@ -100,7 +100,7 @@ jobs:
           dprint-version: ${{ steps.dprint-version.outputs.value }}
 
       - name: Set up Ruby
-        uses: zewelor/docker-images/.github/actions/setup-project-ruby@fc173cf3564e77a903814d48d7b683d06433a77d
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@7e1e68c659996d436caba571c8ca1a810df843d9 # v1.0.0
         with:
           bundler-cache: 'true'
 
@@ -151,7 +151,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: zewelor/docker-images/.github/actions/setup-project-ruby@fc173cf3564e77a903814d48d7b683d06433a77d
+        uses: zewelor/docker-images/.github/actions/setup-project-ruby@7e1e68c659996d436caba571c8ca1a810df843d9 # v1.0.0
         with:
           bundler-cache: 'true'
 
