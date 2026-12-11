@@ -88,8 +88,12 @@ read installed SDK behavior if those values matter. Request retries occupy the
 worker and are not a total request deadline. HTTP latency/timeouts and provider
 retry headers add time.
 
-For scheduled recovery, set `max_retries: 0` and use bounded `retry_on` for
-`R3x::Client::Llm::TransientError`. The client translates transient rate-limit,
+For scheduled recovery, set `max_retries: 0` and declare e.g.
+`retry_on_llm_error attempts: 5, wait: 3.minutes` on the workflow. This uses
+Active Job's `retry_on` for `R3x::Client::Llm::TransientError`. The first
+execution counts toward the limit and the initial wait doubles with each retry.
+For other errors, use a separate `retry_on` with e.g. `wait: exponential_wait(5.minutes)`
+to keep attempt counters independent. The client translates transient rate-limit,
 server/overload and network failures after SDK retries are exhausted. Authentication
 and invalid-response failures propagate. Choose the queue budget in the owning
 pack; slow generation alone does not justify resending an in-flight request.

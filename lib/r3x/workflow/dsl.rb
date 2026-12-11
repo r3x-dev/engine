@@ -30,6 +30,14 @@ module R3x
           _conditions << Condition.new(predicate.to_sym, reason.to_s)
         end
 
+        def retry_on_llm_error(attempts:, wait:)
+          retry_on R3x::Client::Llm::TransientError, attempts:, wait: exponential_wait(wait)
+        end
+
+        def exponential_wait(initial_wait)
+          ->(attempt) { initial_wait * (2**(attempt - 1)) }
+        end
+
         def on_complete(&block)
           raise ArgumentError, "on_complete requires a block" unless block
 

@@ -4,6 +4,28 @@ require "test_helper"
 
 module R3x
   class WorkflowDslTest < ActiveSupport::TestCase
+    include ActiveJob::TestHelper
+
+    class RetryingWorkflow < R3x::Workflow::Base
+      retry_on_llm_error attempts: 3, wait: 2.minutes
+
+      def run
+        raise R3x::Client::Llm::TransientError, "provider busy"
+      end
+    end
+
+    test "LLM retries double the initial wait and stop at the attempt limit" do
+      freeze_time do
+        job = RetryingWorkflow.new
+
+        [2.minutes, 4.minutes].each do |delay|
+          job = assert_enqueued_with(job: RetryingWorkflow, at: delay.from_now) { job.perform_now }
+        end
+
+        assert_raises(R3x::Client::Llm::TransientError) { job.perform_now }
+      end
+    end
+
     class DedupHelperWorkflow < R3x::Workflow::Base
       trigger :schedule, cron: "0 * * * *"
 

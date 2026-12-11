@@ -40,9 +40,8 @@ module R3x
             probabilities: [{ value: "invoice", probability: 0.95 }, { value: "other", probability: 0.05 }], confidence: 0.9 }]),
         )
         llm = Llm.new(api_key_env: "OPENAI_API_KEY_R3X_TEST", max_retries: 0)
-        images = image_bytes.map { |bytes| RubyLLM::Attachment.new(StringIO.new(bytes), resolution: :high) }
 
-        decision = llm.judge("Compare these documents", model: "gpt-6-luna", with: images,
+        decision = llm.judge("Compare these documents", model: "gpt-6-luna", images: image_bytes, resolution: :high,
           questions: { category: { type: :choice, instructions: "Choose the document category", options: { invoice: "A bill", other: "Other documents" } } })
 
         assert_equal :invoice, decision.category.choice
