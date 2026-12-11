@@ -14,12 +14,6 @@
       "skillPath": "skills/engineering/codebase-design/SKILL.md",
       "computedHash": "d40f025dc1b0f2020663260f38f2bcb8d6ed3523afb11e5fda624b01238677e8"
     },
-    "coordinator": {
-      "source": "raine/workmux",
-      "sourceType": "github",
-      "skillPath": "skills/coordinator/SKILL.md",
-      "computedHash": "7ddb7c46c392618dca9bef806fc007f7c46432e0ab195d6f5ec71f46a056817e"
-    },
     "domain-modeling": {
       "source": "mattpocock/skills",
       "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
@@ -41,18 +35,6 @@
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
       "computedHash": "f0820b18426a7d9a6c823a890988ba0ac70bf0fd596d30d7ef07c88558728c23"
     },
-    "merge": {
-      "source": "raine/workmux",
-      "sourceType": "github",
-      "skillPath": "skills/merge/SKILL.md",
-      "computedHash": "8c4f6e0267641aad5fa5a33463d0b79094b7e7286eae336d33bde60cecd337d9"
-    },
-    "rebase": {
-      "source": "raine/workmux",
-      "sourceType": "github",
-      "skillPath": "skills/rebase/SKILL.md",
-      "computedHash": "d8ff49fea1c59a74daedcc0f8037f1395e10a8f2dc6068e9aeaf015b80601dea"
-    },
     "ruby-optimise": {
       "source": "zewelor/agents-skills",
       "sourceType": "github",
@@ -70,12 +52,6 @@
       "source": "./.agents/skills/ruby-resource-map",
       "sourceType": "local",
       "computedHash": "a1971040663740e369f297a37a07a89d41dd1916f69f5c18458921c4c8735dc7"
-    },
-    "worktree": {
-      "source": "raine/workmux",
-      "sourceType": "github",
-      "skillPath": "skills/worktree/SKILL.md",
-      "computedHash": "f91944cdd7951df0dd3fd41fea55b9130bceb170e6aa27aca9d50a09b46dda3a"
     }
   }
 }
