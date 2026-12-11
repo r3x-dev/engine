@@ -70,6 +70,14 @@ If exclusivity or nonduplicated upstream calls are required, use provider idempo
 or durable owner-checked database state. Preserve valid old completion history when
 correcting marker semantics; reconcile abandoned entries separately.
 
+[`R3x::Workflow::Delivery`](../../../../app/models/r3x/workflow/delivery.rb) records a
+delivery attempt before calling a provider and retains its JSON response independently
+of cache and queue cleanup. `record!(key:)` reuses a saved response or stops at an
+unresolved attempt. Call it outside a database transaction; use the yielded attempt's
+`release!` only after the provider confirms that no delivery occurred. Receipts do not
+expire. Switching an existing workflow requires preserving its previous receipts and
+reconciling unknown outcomes before activation; document that handover in the pack.
+
 ## Pipelines with multiple deliveries
 
 Decide which destinations are required and which are optional. Save prepared input,
