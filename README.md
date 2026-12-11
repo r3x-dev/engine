@@ -3,7 +3,7 @@
 Ruby-native workflow engine for people who want automations to live as plain code. 🚀
 
 `r3x` lets you write workflow packs as ordinary Ruby files, run them locally, schedule them with
-Solid Queue, inspect them in a small dashboard, and keep the whole automation system versioned in
+GoodJob, inspect them in a small dashboard, and keep the whole automation system versioned in
 Git.
 
 It is a good fit when you want:
@@ -12,7 +12,7 @@ It is a good fit when you want:
 - 🐙 Git-friendly review, history, and rollback
 - 🧠 LLM, Gmail, Google Sheets, Discord, HTTP, OCR, and other integration clients from Ruby
 - 🔁 resumable `ActiveJob::Continuable` steps for long-running work
-- 🧱 database-backed runtime state through Rails, Active Record, Solid Queue, and Solid Cache
+- 🧱 database-backed runtime state through Rails, Active Record, GoodJob, and Solid Cache
 - 🤖 agent-friendly docs so Codex-style agents can help write and maintain workflows
 
 Local commands use the explicit Docker runner after [development setup](#development).
@@ -30,7 +30,7 @@ code-first route.
   branches, pull requests, diffs, history, and rollback.
 - 🤖 **Agent-first maintenance** - `AGENTS.md` and the R3x workflow skill give coding agents the same
   project rules humans use, which makes generated workflows easier to review and keep consistent.
-- 🚂 **Rails-native runtime** - Active Job, Solid Queue, Active Record, Rails cache, Minitest, and a
+- 🚂 **Rails-native runtime** - Active Job, GoodJob, Active Record, Rails cache, Minitest, and a
   small server-rendered dashboard do the heavy lifting instead of a separate orchestration stack.
 - 🪶 **Small, repeatable pieces** - workflow packs stay easy to copy, test, disable, schedule, and
   operate without building a large framework around each automation.
@@ -87,7 +87,7 @@ toolchain run in the development image; host Ruby is optional.
 
 Open http://localhost:3000/ for the workflow dashboard.
 
-The default development server loads `workflows/` and runs Solid Queue. For a production split
+The default development server loads `workflows/` and runs GoodJob. For a production split
 deployment, use `bin/web` for the workflow-agnostic web process and run `bin/jobs-worker` plus
 `bin/jobs-scheduler` with `R3X_WORKFLOW_PATHS` in separate processes.
 
@@ -108,7 +108,7 @@ the global ENV value for that run. Without global dry run, per-feature settings 
 exceptions. Use `--skip-cache` for a fresh local run without changing workflow code.
 
 Local execution uses the Active Job callback and retry lifecycle. Retries and continuations of
-the running job stay in the CLI process; `--skip-wait` skips their delays. Solid Queue concurrency
+the running job stay in the CLI process; `--skip-wait` skips their delays. GoodJob concurrency
 controls and durable queue persistence apply only to queued execution.
 
 ## Build Your Workflow Catalog
@@ -166,9 +166,9 @@ For structured Rails code inspection, the development bundle includes
 additional skill is needed:
 
 ```bash
-./dockerized.sh bundle exec rails-ai-context tool schema --table solid_queue_jobs --no-boot
+./dockerized.sh bundle exec rails-ai-context tool schema --table good_jobs --no-boot
 ./dockerized.sh bundle exec rails-ai-context tool model_details --model Dashboard::Run --no-boot
-./dockerized.sh bundle exec rails-ai-context tool search_code --pattern logical_key_sql --match-type trace --no-boot
+./dockerized.sh bundle exec rails-ai-context tool search_code --pattern with_first_attempt --match-type trace --no-boot
 ```
 
 `--no-boot` reads source without starting Rails. The tool's job catalog does not include workflow
@@ -182,11 +182,11 @@ The default web surface is server-rendered and intentionally small:
 
 - `/` shows the workflow overview and recent runtime state
 - `/workflows` shows workflow health reconstructed from persisted queue data
-- `/workflow-runs` shows recent runs inside the Solid Queue retention window
+- `/workflow-runs` shows recent runs inside the GoodJob retention window
 
 Dashboard Run now queues an admission request for a worker that has loaded the
 workflow packs. The worker enqueues the real workflow through Active Job, so its
-callbacks and Solid Queue concurrency policy also apply to dashboard runs.
+callbacks and GoodJob concurrency policy also apply to dashboard runs.
 Run now opens a waiting page and follows that request's workflow run automatically,
 showing its status and optional live logs. Status updates do not depend on the log
 provider. The workflow page keeps request history in technical details and surfaces
@@ -195,10 +195,9 @@ Rerun on a failed run starts a **new run from the beginning** with the original
 trigger and inputs. It does not resume a saved step or undo previous deliveries.
 Requests reserve their workflow's Active Job ID before admission so concurrent
 starts, retries and continuations remain associated with the correct run.
-Requests are not automatically retried.
-Check workflow history and worker logs before manually retrying a failed or interrupted
-request. A worker crash after admission can leave an unfinished request even though its
-workflow was queued, so retrying that request can enqueue another run.
+GoodJob can pick up an interrupted request again. If its reserved workflow run is still
+recorded, the worker completes the request without enqueueing another run.
+Check workflow history and worker logs before submitting a new request after a failure.
 
 Before deploying this request format, pause dashboard run submissions and finish
 pending admission requests with the old workers. Do not mix old and new web/worker
@@ -239,13 +238,13 @@ Workflows are real Active Job classes. That is the key design choice.
 - workflow classes inherit from `R3x::Workflow::Base`
 - `R3x::Workflow::Base` is an `ApplicationJob`
 - workflow jobs can use `ActiveJob::Continuable` and `step`
-- Solid Queue is the Active Job backend
+- GoodJob is the Active Job backend
 - workflow runtime state is database-backed
-- recurring triggers are persisted as Solid Queue recurring tasks
+- recurring triggers are registered with GoodJob cron and published to the dashboard
 
-In the current app configuration, Solid Queue and Solid Cache use the primary Active Record
+In the current app configuration, GoodJob and Solid Cache use the primary Active Record
 connection in development and production. That means queue inserts can participate in the same
-database transaction as app writes. If Solid Queue or Solid Cache is moved to a separate database,
+database transaction as app writes. If GoodJob or Solid Cache is moved to a separate database,
 revisit any code that relies on that transactional behavior.
 
 ## Secrets
@@ -264,20 +263,11 @@ Secrets are environment-only in this repo.
 For production, prefer split processes:
 
 - web process: dashboard and HTTP surface
-- Worker: `bin/jobs-worker` sets `SOLID_QUEUE_CONFIG` to [config/queue.worker.yml](config/queue.worker.yml) and `SOLID_QUEUE_SKIP_RECURRING=true`.
-- Scheduler: `bin/jobs-scheduler` sets `SOLID_QUEUE_CONFIG` to [config/queue.scheduler.yml](config/queue.scheduler.yml) and `SOLID_QUEUE_SKIP_RECURRING=false`.
+- Worker: `bin/jobs-worker` loads workflow packs and executes queued jobs.
+- Scheduler: `bin/jobs-scheduler` loads workflow packs, publishes trigger metadata for the dashboard, and enqueues cron jobs.
 
-The generic `bin/jobs` entrypoint keeps the default Solid Queue behavior. The split worker and
-scheduler commands set the internal `jobs` runtime profile before boot, trimming web-only load from
-headless job pods while keeping the operator-facing commands stable.
-
-Solid Queue defaults to `fork`, which isolates its components in separate processes.
-If you scale workers by pod, `SOLID_QUEUE_SUPERVISOR_MODE=async` can reduce memory use
-by running each worker or scheduler pod's queue components in the supervisor process
-with a shared database connection pool. In `async` mode, Solid Queue ignores `JOB_CONCURRENCY`.
-`JOB_THREADS` still sets the worker's thread count. Compare pod memory and test shutdown
-during a job before adopting it.
-See [Solid Queue’s fork and async modes](https://github.com/rails/solid_queue/blob/v1.7.2/README.md#fork-vs-async-mode).
+`bin/jobs` runs both roles. Set `JOB_THREADS` to size the worker pool and
+`JOB_CONCURRENCY` to set the number of execution processes for standalone workers.
 
 Read [docs/deployment.md](docs/deployment.md) for Kubernetes process layouts, Vault configuration,
 database env vars, and shutdown behavior.

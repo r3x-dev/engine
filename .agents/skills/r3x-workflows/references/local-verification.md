@@ -28,7 +28,7 @@ Active Job callback and exception-handler lifecycle, including `retry_on` and
 Continuable's recovery after progress. Retries and continuations of the running
 instance are serialized/restored in-process, with their requested waits and limits.
 `--skip-wait` fast-forwards those local waits; it is not evidence of real queue
-timing. Local execution has no durable queue persistence or Solid Queue concurrency
+timing. Local execution has no durable queue persistence or GoodJob concurrency
 controls. Separate explicit `perform_later` calls still use the configured backend,
 including calls on the same workflow class.
 

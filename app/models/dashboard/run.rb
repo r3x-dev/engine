@@ -2,75 +2,28 @@
 
 module Dashboard
   class Run < ApplicationRecord
-    include R3x::Concerns::Logger
-
     STATUSES = %w[blocked failed finished queued running sleeping scheduled].freeze
-    STATUS_PRIORITY = %w[running sleeping failed blocked queued scheduled finished].freeze
-    LATEST_ACTIVITY_BUCKETS = [
-      ["failed", :solid_queue_failed_executions, :created_at],
-      ["finished", :solid_queue_jobs, :finished_at],
-      ["running", :solid_queue_claimed_executions, :created_at],
-      ["sleeping", :solid_queue_jobs, :created_at],
-      ["blocked", :solid_queue_blocked_executions, :created_at],
-      ["queued_ready", :solid_queue_ready_executions, :created_at],
-      ["queued_waiting", :solid_queue_jobs, :created_at],
-      ["scheduled", :solid_queue_scheduled_executions, :scheduled_at],
-    ].freeze
 
-    self.table_name = "solid_queue_jobs"
+    self.table_name = "good_jobs"
 
-    serialize :arguments, coder: JSON
+    alias_attribute :class_name, :job_class
 
-    has_one :recurring_execution, class_name: "SolidQueue::RecurringExecution", foreign_key: :job_id
-    has_one :failed_execution, class_name: "SolidQueue::FailedExecution", foreign_key: :job_id
-    has_one :scheduled_execution, class_name: "SolidQueue::ScheduledExecution", foreign_key: :job_id
-    has_one :blocked_execution, class_name: "SolidQueue::BlockedExecution", foreign_key: :job_id
-    has_one :ready_execution, class_name: "SolidQueue::ReadyExecution", foreign_key: :job_id
-    has_one :claimed_execution, class_name: "SolidQueue::ClaimedExecution", foreign_key: :job_id
+    has_one :waiting_claim, -> { waiting }, class_name: "GoodJob::ConcurrencyClaim", foreign_key: :job_id
+    attribute :first_attempt_at, :datetime
+    attribute :first_attempt_params, :jsonb
+    attribute :failure_backtrace, :string, array: true
 
-    scope :with_execution_associations, -> {
-      includes(:failed_execution, :scheduled_execution, :blocked_execution, :ready_execution, :claimed_execution)
-    }
-    scope :dashboard_visible, ->(class_names) do
-      visible_class_names = Array(class_names).compact_blank
-      visible_class_names.present? ? where(class_name: visible_class_names) : none
-    end
-    scope :direct_workflows, -> { where("class_name LIKE ?", "Workflows::%") }
-    scope :unfinished, -> { where(finished_at: nil).where.missing(:failed_execution) }
-    scope :resumed, -> { where(resumptions_positive_sql) }
-    # Keep this as a SQL subquery. Using `.ids` would materialize every resumed
-    # job id in Ruby before applying the negation.
-    scope :not_resumed, -> { where.not(id: unscoped.resumed.select(:id)) }
-    scope :sleeping, -> {
-      unfinished
-        .left_joins(:claimed_execution, :blocked_execution)
-        .where(
-          "solid_queue_claimed_executions.job_id IS NULL AND " \
-            "solid_queue_blocked_executions.job_id IS NULL",
-        )
-        .resumed
-    }
-    scope :for_status, ->(status) do
-      case status.to_s
-      when ""
-        all
-      when "blocked"
-        unfinished.where.missing(:claimed_execution).joins(:blocked_execution)
-      when "failed"
-        joins(:failed_execution)
-      when "finished"
-        where.not(finished_at: nil).where.missing(:failed_execution)
-      when "queued"
-        unfinished.where.missing(:claimed_execution).where.missing(:blocked_execution).where.missing(:scheduled_execution).not_resumed
-      when "running"
-        unfinished.joins(:claimed_execution)
-      when "scheduled"
-        unfinished.where.missing(:claimed_execution).where.missing(:blocked_execution).joins(:scheduled_execution).not_resumed
-      when "sleeping"
-        sleeping
-      else
-        raise ArgumentError, "Unsupported status: #{status}"
-      end
+    has_many :executions, class_name: "GoodJob::Execution", foreign_key: :active_job_id
+
+    scope :dashboard_visible, ->(class_names) { where(job_class: Array(class_names).compact_blank) }
+    scope :direct_workflows, -> { where("job_class LIKE ?", "Workflows::%") }
+    scope :with_first_attempt, -> do
+      first_attempt = GoodJob::Execution.where("good_job_executions.active_job_id = good_jobs.id").order(:created_at, :id).limit(1)
+      select(
+        "good_jobs.*",
+        "(#{first_attempt.select(:created_at).to_sql}) AS first_attempt_at",
+        "(#{first_attempt.select(:serialized_params).to_sql}) AS first_attempt_params",
+      )
     end
 
     class << self
@@ -105,35 +58,37 @@ module Dashboard
         }
       end
 
-      def recent_ids(limit:, class_names:, status: nil)
-        status = status.presence&.to_s
-        raise ArgumentError, "Unsupported status: #{status}" if status && !STATUSES.include?(status)
+      def for_status(status)
+        status = status.to_s
+        return all if status.blank?
 
+        raise ArgumentError, "Unsupported status: #{status}" unless STATUSES.include?(status)
+
+        where(Arel.sql(status_sql).eq(status))
+      end
+
+      def recent(limit:, class_names:, status: nil)
         visible_class_names = Array(class_names).compact_blank
-        return [] if visible_class_names.empty?
+        return none if visible_class_names.empty?
 
-        scope = with(dashboard_fragments: recent_fragments(class_names: visible_class_names), dashboard_runs: ranked_logical_runs)
-          .from("dashboard_runs AS #{quoted_table_name}")
-          .where(fragment_rank: 1)
-        scope = scope.where(status_priority: STATUS_PRIORITY.index(status)) if status
-        scope.order(recorded_at: :desc, id: :desc).limit(limit).pluck(:id)
-      end
-
-      def logical_count
-        distinct.count(Arel.sql(logical_key_sql))
-      end
-
-      def resumptions_positive_sql
-        arguments_column = "#{quoted_table_name}.#{connection.quote_column_name("arguments")}"
-
-        "COALESCE((#{arguments_column}::jsonb ->> 'resumptions')::integer, 0) > 0"
+        dashboard_visible(visible_class_names).for_status(status)
+          .order(Arel.sql("#{recorded_at_sql} DESC"), id: :desc).limit(limit)
       end
 
       def latest_activity_candidates(class_names:)
-        ids = latest_activity_candidate_ids(class_names:)
-        return [] if ids.empty?
+        visible_class_names = Array(class_names).compact_blank
+        return [] if visible_class_names.empty?
 
-        with_execution_associations.where(id: ids).to_a
+        # GoodJob keeps all attempts for an Active Job ID on one job row.
+        dashboard_visible(visible_class_names)
+          .select("DISTINCT ON (job_class) good_jobs.*", failure_backtrace_sql)
+          .order(:job_class, Arel.sql("#{recorded_at_sql} DESC"), id: :desc)
+          .includes(:waiting_claim)
+      end
+
+      def active_during(time_range)
+        attempts = GoodJob::Execution.where(created_at: time_range).or(GoodJob::Execution.where(finished_at: time_range))
+        where(Arel.sql(recorded_at_sql).between(time_range)).or(where(id: attempts.select(:active_job_id)))
       end
 
       def normalize_arguments(argument)
@@ -151,77 +106,59 @@ module Dashboard
         "Workflows::#{workflow_key.to_s.camelize}"
       end
 
-      def logical_status(statuses, resumptions: 0)
-        statuses = statuses + ["sleeping"] if sleeping?(statuses, resumptions:)
-        STATUS_PRIORITY.find { |status| statuses.include?(status) } || "queued"
-      end
-
-      def sleeping?(statuses, resumptions: 0)
-        return true if statuses.include?("sleeping")
-
-        resumptions.positive? &&
-          !statuses.include?("running") &&
-          (statuses.include?("scheduled") || statuses.include?("queued"))
-      end
-
       private
 
-      def recent_fragments(class_names:)
-        base_scope = dashboard_visible(class_names)
-
-        LATEST_ACTIVITY_BUCKETS.map do |bucket, table_name, column_name|
-          status = bucket.start_with?("queued") ? "queued" : bucket
-          activity_status_scope(base_scope, bucket)
-            .select(
-              "#{quoted_table_name}.id, #{quoted_table_name}.created_at",
-              "#{logical_key_sql} AS logical_key",
-              "#{recorded_at_sql(bucket, table_name, column_name)} AS recorded_at",
-              "#{STATUS_PRIORITY.index(status)} AS status_priority",
-              "#{%w[queued scheduled].include?(status) ? 1 : 0} AS waiting",
-              "CASE WHEN #{resumptions_positive_sql} THEN 1 ELSE 0 END AS resumed",
-            )
-        end
-      end
-
-      def ranked_logical_runs
-        selection = Arel.sql(<<~SQL.squish, running: STATUS_PRIORITY.index("running"), sleeping: STATUS_PRIORITY.index("sleeping"))
-          id, recorded_at,
-          ROW_NUMBER() OVER (PARTITION BY logical_key ORDER BY created_at DESC, id DESC) AS fragment_rank,
-          CASE
-            WHEN MIN(status_priority) OVER (PARTITION BY logical_key) = :running
-              THEN :running
-            WHEN resumed = 1 AND MAX(waiting) OVER (PARTITION BY logical_key) = 1
-              THEN :sleeping
-            ELSE MIN(status_priority) OVER (PARTITION BY logical_key)
-          END AS status_priority
-        SQL
-
-        from("dashboard_fragments").select(selection)
-      end
-
-      def logical_key_sql
+      def status_sql
         <<~SQL.squish
-          CASE WHEN #{quoted_table_name}.active_job_id IS NULL OR TRIM(#{quoted_table_name}.active_job_id) = ''
-            THEN 'job:' || #{quoted_table_name}.id
-            ELSE 'aj:' || #{quoted_table_name}.active_job_id
+          CASE
+            WHEN good_jobs.finished_at IS NOT NULL AND good_jobs.error IS NOT NULL THEN 'failed'
+            WHEN good_jobs.finished_at IS NOT NULL THEN 'finished'
+            WHEN good_jobs.performed_at IS NOT NULL THEN 'running'
+            WHEN #{waiting_claim_sql} THEN 'blocked'
+            WHEN #{continuation_pending_sql} THEN 'sleeping'
+            WHEN good_jobs.scheduled_at > #{connection.quote(Time.current)} THEN 'scheduled'
+            ELSE 'queued'
           END
         SQL
       end
 
-      def recorded_at_sql(bucket, table_name, column_name)
-        case bucket
-        when "sleeping"
-          "COALESCE(solid_queue_ready_executions.created_at, " \
-            "solid_queue_scheduled_executions.created_at, #{quoted_table_name}.updated_at)"
-        when "scheduled"
-          "COALESCE(solid_queue_scheduled_executions.scheduled_at, #{quoted_table_name}.scheduled_at, #{quoted_table_name}.created_at)"
-        when "failed", "finished", "running", "blocked", "queued_ready", "queued_waiting"
-          fallback = %w[failed finished running].include?(bucket) ? "updated_at" : "created_at"
-          "COALESCE(#{connection.quote_table_name(table_name)}.#{connection.quote_column_name(column_name)}, " \
-            "#{quoted_table_name}.#{fallback})"
-        else
-          raise ArgumentError, "Unsupported activity bucket: #{bucket}"
-        end
+      def recorded_at_sql
+        <<~SQL.squish
+          CASE
+            WHEN good_jobs.finished_at IS NOT NULL THEN good_jobs.finished_at
+            WHEN good_jobs.performed_at IS NOT NULL THEN good_jobs.performed_at
+            WHEN #{waiting_claim_sql} THEN good_jobs.updated_at
+            WHEN #{continuation_pending_sql} THEN good_jobs.updated_at
+            ELSE GREATEST(good_jobs.scheduled_at, good_jobs.created_at)
+          END
+        SQL
+      end
+
+      def continuation_pending_sql
+        # Active Job saves a checkpoint before it increments the resumption count.
+        <<~SQL.squish
+          COALESCE((good_jobs.serialized_params ->> 'resumptions')::integer, 0) > 0
+            OR COALESCE(jsonb_array_length(good_jobs.serialized_params -> 'continuation' -> 'completed'), 0) > 0
+            OR good_jobs.serialized_params -> 'continuation' ->> 'current' IS NOT NULL
+        SQL
+      end
+
+      def waiting_claim_sql
+        waiting_claims = GoodJob::ConcurrencyClaim.waiting.where("good_job_concurrency_claims.job_id = good_jobs.id")
+        "EXISTS (#{waiting_claims.select(1).to_sql})"
+      end
+
+      def failure_backtrace_sql
+        <<~SQL.squish
+          CASE WHEN good_jobs.finished_at IS NOT NULL AND good_jobs.error IS NOT NULL THEN
+            COALESCE((
+              SELECT error_backtrace FROM good_job_executions
+              WHERE active_job_id = good_jobs.id
+              ORDER BY created_at DESC, id DESC
+              LIMIT 1
+            ), '{}')
+          END AS failure_backtrace
+        SQL
       end
 
       def normalize_hash(argument)
@@ -240,100 +177,59 @@ module Dashboard
           hash[key.to_sym] = hash.delete(key)
         end
       end
-
-      # Returns the latest activity run candidate IDs for the specified workflow class names.
-      # To avoid N+1 database round-trips when fetching the latest run for each execution status,
-      # we generate ranked subqueries for each status bucket and combine them using a UNION.
-      def latest_activity_candidate_ids(class_names:)
-        visible_class_names = Array(class_names).compact_blank
-        return [] if visible_class_names.empty?
-
-        base_scope = dashboard_visible(visible_class_names)
-
-        sqls = LATEST_ACTIVITY_BUCKETS.map do |bucket, table_name, column_name|
-          recorded_at = Arel.sql(recorded_at_sql(bucket, table_name, column_name))
-          ranked_sql = activity_status_scope(base_scope, bucket)
-            .select(run_table[:id].as("id"), latest_activity_rank(recorded_at).as("dashboard_rank"))
-            .to_sql
-          "SELECT id FROM (#{ranked_sql}) dashboard_latest_runs WHERE dashboard_rank = 1"
-        end
-
-        connection.select_values(sqls.join(" UNION "))
-      end
-
-      def activity_status_scope(base_scope, bucket)
-        case bucket
-        when "queued_ready"
-          base_scope.for_status("queued").joins(:ready_execution)
-        when "queued_waiting"
-          base_scope.for_status("queued").where.missing(:ready_execution)
-        when "sleeping"
-          base_scope.for_status("sleeping").left_joins(:ready_execution, :scheduled_execution)
-        else
-          base_scope.for_status(bucket)
-        end
-      end
-
-      def latest_activity_rank(recorded_at)
-        window = Arel::Nodes::Window.new.partition(run_table[:class_name]).order(recorded_at.desc, run_table[:id].desc)
-
-        Arel::Nodes::Over.new(Arel::Nodes::NamedFunction.new("ROW_NUMBER", []), window)
-      end
-
-      def run_table
-        arel_table
-      end
     end
 
     def resumptions
-      return 0 unless serialized_active_job_payload?
-
-      fetch_key(normalized_arguments, "resumptions").to_i
+      serialized_params.fetch("resumptions", 0).to_i
     end
 
     def observed_resumptions
-      resumptions + (resumed_execution_started? ? 1 : 0)
+      resumptions + (continued_execution_started? ? 1 : 0)
     end
 
     def status
-      return "failed" if failed_execution.present?
-      return "finished" if finished_at.present?
-      return "running" if claimed_execution.present?
-      return "blocked" if blocked_execution.present?
-      return "sleeping" if resumptions.positive?
-      return "scheduled" if scheduled_execution.present?
-      return "queued" if ready_execution.present?
+      return error.nil? ? "finished" : "failed" if finished_at
+      return "running" if performed_at
+      return "blocked" if waiting_claim
+      return "sleeping" if continuation_pending?
+      return "scheduled" if scheduled_at && scheduled_at > Time.current
 
       "queued"
     end
 
     def recorded_at
-      case status
-      when "failed"
-        failed_execution&.created_at || updated_at
-      when "running"
-        claimed_execution&.created_at || updated_at
-      when "sleeping"
-        ready_execution&.created_at || scheduled_execution&.created_at || updated_at
-      when "queued"
-        ready_execution&.created_at || created_at
-      when "blocked"
-        blocked_execution&.created_at || created_at
-      when "scheduled"
-        scheduled_execution&.scheduled_at || scheduled_at || created_at
-      when "finished"
-        finished_at || updated_at
-      else
-        raise ArgumentError, "Unsupported run status: #{status.inspect}"
-      end
+      return finished_at if finished_at
+      return performed_at if performed_at
+      return updated_at if waiting_claim || continuation_pending?
+
+      [scheduled_at, created_at].compact.max
+    end
+
+    def started_at
+      first_attempt_at || performed_at || created_at
+    end
+
+    def failure
+      error if status == "failed"
+    end
+
+    def failure_details
+      return unless failure
+
+      parts = error.match(/\A([\w:]+): (.*)\z/m)
+      return error unless parts
+
+      error_class, message = parts.captures
+      backtrace = failure_backtrace || executions.order(created_at: :desc, id: :desc).pick(:error_backtrace)
+      { error_class:, message:, backtrace: }
+    end
+
+    def initial_serialized_params
+      first_attempt_params || serialized_params
     end
 
     def workflow_arguments
-      @workflow_arguments ||= if serialized_active_job_payload?
-        Array(fetch_key(normalized_arguments, "arguments"))
-      else
-        Array(normalized_arguments)
-      end
+      @workflow_arguments ||= self.class.normalize_arguments(initial_serialized_params.fetch("arguments"))
     end
 
     def trigger_key
@@ -352,29 +248,19 @@ module Dashboard
 
     private
 
-    def normalized_arguments
-      @normalized_arguments ||= self.class.normalize_arguments(arguments)
+    def continuation_pending?
+      resumptions.positive? || continuation_started?
     end
 
-    def serialized_active_job_payload?
-      normalized_arguments.is_a?(Hash) &&
-        fetch_key(normalized_arguments, "job_class").present? &&
-        normalized_arguments.key?("arguments")
-    end
-
-    def resumed_execution_started?
-      continuation_started? && (finished_at.present? || failed_execution.present? || claimed_execution.present?)
+    def continued_execution_started?
+      (finished_at || performed_at) && continuation_started?
     end
 
     def continuation_started?
-      continuation = fetch_key(normalized_arguments, "continuation")
+      continuation = serialized_params["continuation"]
       return false unless continuation.is_a?(Hash)
 
-      Array(fetch_key(continuation, "completed")).any? || fetch_key(continuation, "current").present?
-    end
-
-    def fetch_key(hash, key)
-      hash[key] || hash[key.to_sym]
+      Array(continuation["completed"]).any? || continuation["current"].present?
     end
   end
 end

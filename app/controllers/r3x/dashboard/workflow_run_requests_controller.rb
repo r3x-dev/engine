@@ -7,7 +7,7 @@ module R3x
         catalog = Workflow::Catalog.new
         @workflow = catalog.find!(params[:workflow_key])
         @request = ::Dashboard::EnqueueRequest.for_workflow(catalog.class_names_for(params[:workflow_key]))
-          .with_execution_associations.find(params[:id])
+          .includes(:waiting_claim).find(params[:id])
         run = @request.workflow_run
 
         respond_to do |format|

@@ -6,6 +6,31 @@ require "shellwords"
 require "securerandom"
 
 class WorkflowBootTest < ActiveSupport::TestCase
+  test "combined Puma checks the effective pool size from the database URL" do
+    database_url = URI.parse(ActiveRecord::Base.connection_db_config.url)
+    options = URI.decode_www_form(database_url.query.to_s).to_h
+    command = %(bundle exec ruby -e 'require "./config/environment"; Rails.application.load_server' 2>&1)
+    env = {
+      "RAILS_ENV"               => "production",
+      "R3X_JOBS_IN_PUMA"        => "true",
+      "R3X_SKIP_VAULT_ENV_LOAD" => "true",
+      "R3X_WORKFLOW_PATHS"      => Rails.root.join("test/fixtures/workflows").to_s,
+      "RAILS_MAX_THREADS"       => "1",
+      "GOOD_JOB_QUEUES"         => "one:2;two:2",
+    }
+
+    database_url.query = URI.encode_www_form(options.merge("max_connections" => "2"))
+    output = run_command(command, env: env.merge("R3X_DATABASE_URL" => database_url.to_s))
+
+    assert_not_predicate $?, :success?, output
+    assert_includes output, "GoodJob needs 8 database connections"
+
+    database_url.query = URI.encode_www_form(options.merge("max_connections" => "8"))
+    output = run_command(command, env: env.merge("R3X_DATABASE_URL" => database_url.to_s))
+
+    assert_predicate $?, :success?, output
+  end
+
   test "production web profile renders the dashboard" do
     # Rails test helpers load flash support, so render in a fresh process.
     script = <<~'RUBY'
@@ -56,7 +81,7 @@ class WorkflowBootTest < ActiveSupport::TestCase
 
     command_output = run_command(
       "bundle exec ruby #{Shellwords.escape(script_path.to_s)} 2>&1",
-      env: { "RAILS_ENV" => "production", "R3X_RUNTIME_PROFILE" => "web", "SOLID_QUEUE_IN_PUMA" => "false" },
+      env: { "RAILS_ENV" => "production", "R3X_RUNTIME_PROFILE" => "web", "R3X_JOBS_IN_PUMA" => "false" },
     )
 
     assert_predicate $?, :success?, "server hook command failed: #{command_output}"
@@ -115,15 +140,17 @@ class WorkflowBootTest < ActiveSupport::TestCase
     FileUtils.rm_f(schedule_marker_path) if schedule_marker_path
   end
 
-  test "jobs entrypoint loads and schedules workflows before cli starts when solid queue is out of process" do
+  test "jobs entrypoint loads and schedules workflows before the GoodJob CLI starts" do
     script_path = Rails.root.join("tmp/jobs_entrypoint_test_#{SecureRandom.hex(4)}.rb")
     cli_marker_path = Rails.root.join("tmp/jobs_cli_#{SecureRandom.hex(4)}.txt")
     load_marker_path = Rails.root.join("tmp/jobs_load_#{SecureRandom.hex(4)}.txt")
     schedule_marker_path = Rails.root.join("tmp/jobs_schedule_#{SecureRandom.hex(4)}.txt")
     FileUtils.mkdir_p(script_path.dirname)
     File.write(script_path, <<~RUBY)
+      ENV["R3X_RUNTIME_PROFILE"] = "jobs"
       require_relative "../config/environment"
-      require "solid_queue/cli"
+      require "good_job/cli"
+      abort "Jobs profile loaded Puma" if defined?(Puma)
 
       module R3x
         module Workflow
@@ -141,8 +168,10 @@ class WorkflowBootTest < ActiveSupport::TestCase
         end
       end
 
-      class SolidQueue::Cli
-        def self.start(*)
+      class GoodJob::CLI
+        def self.start(argv)
+          abort "Expected workflows to be scheduled before starting the CLI" unless File.exist?(#{schedule_marker_path.to_s.inspect})
+          abort "Expected the CLI to receive the entrypoint arguments" unless argv == %w[start --threads=2]
           File.write(#{cli_marker_path.to_s.inspect}, "1")
         end
       end
@@ -151,14 +180,13 @@ class WorkflowBootTest < ActiveSupport::TestCase
     RUBY
 
     command_output = run_command(
-      "bundle exec ruby #{Shellwords.escape(script_path.to_s)} 2>&1",
-      env: { "RAILS_ENV" => "production", "SOLID_QUEUE_IN_PUMA" => nil },
+      "bundle exec ruby #{Shellwords.escape(script_path.to_s)} start --threads=2 2>&1",
+      env: { "RAILS_ENV" => "production", "R3X_JOBS_IN_PUMA" => nil },
     )
 
     assert_predicate $?, :success?, "jobs command failed: #{command_output}"
     assert_path_exists cli_marker_path, "expected jobs entrypoint to start cli: #{command_output}"
     refute_path_exists load_marker_path, "expected jobs entrypoint not to call load! directly: #{command_output}"
-    assert_path_exists schedule_marker_path, "expected jobs entrypoint to call load_and_schedule!: #{command_output}"
   ensure
     FileUtils.rm_f(script_path) if script_path
     FileUtils.rm_f(cli_marker_path) if cli_marker_path
@@ -182,7 +210,7 @@ class WorkflowBootTest < ActiveSupport::TestCase
       env: {
         "RAILS_ENV"               => "production",
         "R3X_SKIP_VAULT_ENV_LOAD" => "true",
-        "SOLID_QUEUE_IN_PUMA"     => nil,
+        "R3X_JOBS_IN_PUMA"        => nil,
       },
     )
 

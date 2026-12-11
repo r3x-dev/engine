@@ -52,7 +52,7 @@ module R3x
         def last_run
           @last_run ||= begin
             run = Workflow::Runs.new(workflow_key:, limit: 1).all.first
-            ::Dashboard::Run.with_execution_associations.find_by(id: run[:job_id]) if run.present?
+            ::Dashboard::Run.includes(:waiting_claim).find_by(id: run[:job_id]) if run.present?
           end
         end
       end

@@ -105,8 +105,9 @@ names. Choose either an explicit timezone argument or a timezone embedded in cro
 specifying both fails. Otherwise `R3X_TIMEZONE` supplies the default; a timezone
 already embedded in cron takes precedence over that environment default.
 
-`R3x::RecurringTasksConfig.schedule_all!` persists schedulable triggers as Solid
-Queue dynamic recurring tasks and sweeps stale ones. Trigger file names, constants,
+`R3x::RecurringTasksConfig.schedule_all!` builds the GoodJob cron schedule and
+synchronizes trigger metadata for the dashboard. Each scheduler loads its catalog
+at startup. Stop schedulers using the previous schedule before starting the new revision. Trigger file names, constants,
 and supported types must stay aligned with `lib/r3x/triggers/*.rb`.
 
 Scheduling requires a prepared database (`bin/setup`, `bin/rails db:prepare`, or

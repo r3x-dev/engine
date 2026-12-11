@@ -26,9 +26,11 @@ module R3x
       def previous_recurring_run_at
         return if trigger_key.blank?
 
-        ::Dashboard::RecurringTask
-          .find_by_workflow_and_trigger_key(workflow_key:, trigger_key:)
-          &.previous_run_at(active_job_id:)
+        cron_key = RecurringTaskKey.build(workflow_key:, trigger_key:)
+        jobs = GoodJob::Job.where(cron_key:)
+        current_run_at = jobs.where(active_job_id:).pick(:cron_at) if active_job_id.present?
+        jobs = jobs.where(cron_at: ...current_run_at) if current_run_at
+        jobs.maximum(:cron_at)
       end
     end
   end

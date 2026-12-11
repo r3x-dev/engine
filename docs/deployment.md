@@ -55,8 +55,9 @@ group. The runtime image has no shell or package manager.
   [workflow catalog configuration](environment.md#workflow-runtime) for the catalog
   requirements and CLI commands that use it. Scheduling validates the catalog before
   updating persisted tasks, so a bad mount cannot sweep them.
-- `SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS`: optional graceful shutdown timeout
-  for Solid Queue. Defaults to `900` seconds in production.
+- `GOOD_JOB_SHUTDOWN_TIMEOUT`: optional graceful shutdown timeout
+  for GoodJob. Defaults to `900` seconds in production. Clustered Puma running GoodJob
+  requires a nonnegative timeout and adds it to Puma's worker shutdown budget.
 - `R3X_LOG_FORMAT=json` or `plain` (default `plain`): controls app log output
   format. Structured JSON is required for the dashboard log view.
 - `R3X_LOGS_PROVIDER=victorialogs` and `R3X_VICTORIA_LOGS_URL`: optional
@@ -92,9 +93,14 @@ at boot. Rails still eager-loads some framework controllers during production
 boot, so the jobs profile also keeps `ActionController::Base.include_all_helpers`
 disabled to avoid helper-path scans pulling web-only constants back in.
 
+GoodJob loads the cron schedule when each scheduler starts. For catalog updates that change
+triggers, stop every process running the old schedule before starting the new scheduler revision.
+This includes combined Puma processes. An older process can continue firing a removed trigger
+after a new scheduler has removed its dashboard entry.
+
 ### Single-Process Puma Deployment
 
-Plain `bin/rails server` defaults to the combined web, Solid Queue, and workflow process. For an
+Plain `bin/rails server` defaults to the combined web, GoodJob, and workflow process. For an
 explicit web-only process, use:
 
 ```sh
@@ -107,13 +113,31 @@ mount.
 
 ### Generic Jobs Entrypoint
 
-`bin/jobs` keeps the default Solid Queue CLI behavior. In split Kubernetes
-deployments prefer `bin/jobs-worker` and `bin/jobs-scheduler` to select the role. Each command
-overrides inherited `SOLID_QUEUE_CONFIG` and `SOLID_QUEUE_SKIP_RECURRING` for that role.
-That is also why the chart should not set `R3X_RUNTIME_PROFILE`: the command
-already chooses the correct runtime profile. `workflow_cli` is only for the
-local/operator `bin/workflow` wrapper and is not something pods should set
-directly.
+`bin/jobs` loads the workflow catalog and runs GoodJob workers and cron together.
+Set `JOB_THREADS` to size both the worker and its database pool. GoodJob CLI overrides
+that require more connections per process than the available pool fail at startup.
+Combined Puma also checks that a finite database pool can serve both web and job threads.
+
+### Switching from Solid Queue
+
+1. Check mounted workflow packs for Solid Queue APIs such as `limits_concurrency`.
+   Migrate those declarations to GoodJob concurrency rules in the catalog release paired with this engine.
+   Update autoscaling and monitoring queries that read Solid Queue tables, and carry any
+   configured shutdown timeout over to `GOOD_JOB_SHUTDOWN_TIMEOUT`.
+2. Pause submissions and the old scheduler. Drain workers, including delayed retries and
+   continuations. Stop all old processes and retain the old database or a verified backup
+   until delivery state has been reconciled.
+3. Provision an empty PostgreSQL database for this release. Set `R3X_DATABASE_URL` to it and
+   run `bin/rails db:prepare`. The new schema contains GoodJob, workflow trigger metadata and
+   Solid Cache. Queue history and pending jobs start empty.
+4. Before starting any process that runs cron or accepting workflow submissions, identify
+   workflows that use Solid Cache to track deliveries, including `ctx.durable_set`. Restore
+   and verify the required state in the new database, or reconcile already delivered items
+   against each affected source and rebuild its completion markers. Keep affected workflows
+   disabled until this check passes.
+5. Start the new scheduler, workers and web. Check that the dashboard lists the expected
+   triggers and a test run completes before reopening submissions. Each trigger's first run
+   starts with no previous scheduled occurrence.
 
 ## Database Preparation
 
@@ -189,6 +213,17 @@ that must boot Rails even when the Vault token is broken.
 - `just vault_check` works with both auth modes and is read-only.
 
 ## Operations
+
+### Worker interruption
+
+The dashboard displays GoodJob’s recorded job state. After an abrupt worker exit a job may
+still show `Running` while the worker is down. When a worker picks up the abandoned attempt,
+R3x marks the workflow failed before running its code again. Reconcile any external writes
+before requesting a rerun. Jobs that saved a continuation and queued their next execution
+during graceful shutdown resume normally.
+
+GoodJob logs cron dispatch failures as `GoodJob background task failed`. Check the expected
+trigger and its run history before making up a missed occurrence.
 
 ### Dashboard Access
 
