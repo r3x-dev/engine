@@ -193,9 +193,9 @@ module R3x
           .to_return(status: 500, body: "internal error")
 
         with_client_env do
-          assert_raises(HTTPX::HTTPError) do
-            Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY").entries
-          end
+          client = Miniflux.new(url_env: "MINIFLUX_URL", api_key_env: "MINIFLUX_API_KEY")
+
+          assert_raises(HTTPX::HTTPError) { client.entries }
         end
       end
 
@@ -218,7 +218,9 @@ module R3x
 
         with_client_env do
           with_env("R3X_MINIFLUX_DRY_RUN" => "false") do
-            assert_raises(HTTPX::HTTPError) { Miniflux.new.refresh_feed(feed_id: 80) }
+            client = Miniflux.new
+
+            assert_raises(HTTPX::HTTPError) { client.refresh_feed(feed_id: 80) }
           end
         end
       end

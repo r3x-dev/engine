@@ -15,6 +15,7 @@ AllCops:
   SuggestExtensions: true
   Exclude:
     - docs/**/*
+    - scratchpad/**/*
     - workflows/**/*
 
 Rails/Output:
