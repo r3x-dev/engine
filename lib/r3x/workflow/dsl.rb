@@ -5,8 +5,6 @@ module R3x
     module Dsl
       extend ActiveSupport::Concern
 
-      Condition = Data.define(:predicate, :reason)
-
       class_methods do
         def inherited(subclass)
           super

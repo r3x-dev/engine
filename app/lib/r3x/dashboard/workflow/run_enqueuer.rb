@@ -27,7 +27,7 @@ module R3x
         end
 
         def manual_enqueue_options
-          catalog_entry = catalog.find!(workflow_key)
+          catalog_entry = Workflow::Catalog.new.find!(workflow_key)
 
           ::Dashboard::Run.manual_enqueue_options_for(
             workflow_key:,
@@ -54,10 +54,6 @@ module R3x
             run = Workflow::Runs.new(workflow_key:, limit: 1).all.first
             ::Dashboard::Run.with_execution_associations.find_by(id: run[:job_id]) if run.present?
           end
-        end
-
-        def catalog
-          @catalog ||= Workflow::Catalog.new
         end
       end
     end

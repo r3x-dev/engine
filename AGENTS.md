@@ -24,6 +24,8 @@ Ask the user for a decision if they have not already made it.
 - CI runners use native `bin/` commands for Ruby checks. Use the official dprint action for YAML formatting in CI with the version declared in the Dockerfile. Follow [Development](README.md#development) for explicit dependency updates and user-facing local command examples.
 
 - Do not commit, push, open PRs, or merge unless the user explicitly asks.
+- Submit every change to `main` through a pull request. Push a topic branch and
+  merge only after the required GitHub checks pass.
 - During implementation and user-review iterations, do not automatically rerun validation after every edit, except for the focused Codex hook in [.codex/hooks.json](.codex/hooks.json). Review and trust that hook with `/hooks` after `just setup`; do not duplicate its Ruby lint check manually. Run only focused checks when they are needed to develop or diagnose the change, such as a bug fix's red/green regression test. Do not run `just ci`, `bin/ci`, or another full-suite validation unless the user explicitly asks; present the changes for review first.
 - Treat the user's request to commit the reviewed changes as approval and as the signal for full validation. Invoke the requested commit and let the pre-commit hook run `just ci` before the commit is created. Do not run `just ci` manually immediately before `git commit`, because that duplicates the hook; run it manually only when the hook is disabled or the user explicitly asks.
 - If the pre-commit validation fails, fix validation-only issues and retry the commit until it passes unless the user accepts the known failure. Return changes that alter behavior or scope for user review before retrying the full validation gate.

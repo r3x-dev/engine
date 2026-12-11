@@ -37,7 +37,7 @@ module R3x
         client = with_env("R3X_VICTORIA_LOGS_URL_CUSTOM" => "http://custom-victoria-logs.test:9428") { VictoriaLogs.new(url_env: "R3X_VICTORIA_LOGS_URL_CUSTOM") }
         result = client.query(query: "_msg:test")
 
-        assert_equal [], result
+        assert_empty result
       end
 
       test "rejects url_env outside victoria logs prefix" do

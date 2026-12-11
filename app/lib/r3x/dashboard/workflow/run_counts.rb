@@ -40,11 +40,7 @@ module R3x
         end
 
         def direct_class_names
-          @direct_class_names ||= catalog.class_names_to_keys.keys
-        end
-
-        def catalog
-          @catalog ||= Workflow::Catalog.new
+          @direct_class_names ||= Workflow::Catalog.new.class_names_to_keys.keys
         end
       end
     end

@@ -12,8 +12,6 @@ module R3x
       INNERTUBE_URL = "https://www.youtube.com/youtubei/v1/player?key=%<api_key>s"
       INNERTUBE_CONTEXT = { "client" => { "clientName" => "ANDROID", "clientVersion" => "21.02.35" } }.freeze
 
-      Snippet = Data.define(:text, :start, :duration)
-
       def fetch(video_id)
         html = HTTPX.get(format(WATCH_URL, video_id:), headers: { "accept-language" => "en-US" })
                      .raise_for_status.to_s

@@ -25,7 +25,7 @@ module R3x
     test "recognizes jobs profile" do
       with_env("R3X_RUNTIME_PROFILE" => "jobs") do
         assert_equal "jobs", RuntimeProfile.current
-        assert_equal [], RuntimeProfile.bundler_groups
+        assert_empty RuntimeProfile.bundler_groups
         assert_predicate RuntimeProfile, :jobs?
         assert_not_predicate RuntimeProfile, :workflow_cli?
         assert_predicate RuntimeProfile, :headless?
@@ -35,7 +35,7 @@ module R3x
     test "recognizes workflow_cli profile" do
       with_env("R3X_RUNTIME_PROFILE" => "workflow_cli") do
         assert_equal "workflow_cli", RuntimeProfile.current
-        assert_equal [], RuntimeProfile.bundler_groups
+        assert_empty RuntimeProfile.bundler_groups
         assert_not_predicate RuntimeProfile, :jobs?
         assert_predicate RuntimeProfile, :workflow_cli?
         assert_predicate RuntimeProfile, :headless?

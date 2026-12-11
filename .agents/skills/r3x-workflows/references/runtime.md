@@ -2,7 +2,7 @@
 
 Read before adding a pack or changing its loading, scheduling or lifecycle.
 Sources: [Base](../../../../lib/r3x/workflow/base.rb),
-[DSL](../../../../lib/r3x/workflow.rb),
+[DSL](../../../../lib/r3x/workflow/dsl.rb),
 [PackLoader](../../../../lib/r3x/workflow/pack_loader.rb),
 [entrypoints](../../../../lib/r3x/workflow/entrypoint.rb),
 [runtime profiles](../../../../config/runtime_profile.rb).

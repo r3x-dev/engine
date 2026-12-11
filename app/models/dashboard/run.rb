@@ -73,8 +73,6 @@ module Dashboard
       end
     end
 
-    class EnqueueError < StandardError; end
-
     class << self
       def enqueue_direct!(class_name:, arguments:, queue_name:, priority:)
         Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name:, arguments:, queue_name:, priority:)

@@ -209,7 +209,7 @@ module R3x
 
         assert_equal "Running workflow trigger_type=schedule", entry[:message]
         assert_equal "info", entry[:level]
-        assert_equal [], entry[:tags]
+        assert_empty entry[:tags]
       end
 
       test "run logs preserve bracketed literal prefixes" do
@@ -233,7 +233,7 @@ module R3x
         result = Logs.run_logs(run)
 
         assert_equal "[DRY-RUN]: Email send skipped", result[:entries].first[:message]
-        assert_equal [], result[:entries].first[:tags]
+        assert_empty result[:entries].first[:tags]
       end
 
       test "run logs read explicit level from structured payload" do

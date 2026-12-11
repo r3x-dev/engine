@@ -18,7 +18,7 @@ module Seeds
         @runs = DashboardDemoSeeder.new.seed!
       end
 
-      assert_equal "", stdout
+      assert_empty stdout
       assert_equal 6, @runs.size
 
       runs = R3x::Dashboard::Workflow::Runs.new.all.select { |run| run[:workflow_key].start_with?("demo_") }
