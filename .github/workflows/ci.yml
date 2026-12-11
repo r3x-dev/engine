@@ -170,6 +170,55 @@ jobs:
       - name: Run JavaScript tests
         run: node --test test/javascript/*_test.js
 
+  ruby-image-pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect Ruby image input changes
+        id: ruby-inputs
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base=HEAD^1
+          elif [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            base=$(git merge-base HEAD "refs/remotes/origin/$DEFAULT_BRANCH")
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            base="$BEFORE_SHA"
+          else
+            base=HEAD^1
+          fi
+          changed=$(git --no-pager show "$base:Dockerfile" | ruby .github/scripts/ruby_image_pins.rb changed)
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Require a trusted branch for changed Ruby inputs
+        if: steps.ruby-inputs.outputs.changed == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork
+        run: |
+          echo '::error::Checking changed Ruby image pins requires DHI credentials. Validate this change on a trusted repository branch.'
+          exit 1
+
+      - name: Log in to DHI
+        if: steps.ruby-inputs.outputs.changed == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: dhi.io
+          username: ${{ secrets.DHI_USERNAME }}
+          password: ${{ secrets.DHI_TOKEN }}
+
+      - name: Verify both Ruby image pins
+        if: steps.ruby-inputs.outputs.changed == 'true'
+        run: ruby .github/scripts/ruby_image_pins.rb check
+
   docker_validate:
     if: *run_ci
     runs-on: ubuntu-latest
@@ -337,6 +386,7 @@ jobs:
       - agents_lint
       - lint
       - test
+      - ruby-image-pins
       - docker_validate
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -30,6 +30,11 @@ trusted branch. For such a contribution, a maintainer should:
 This is a maintainer-enforced procedure unless repository rules require
 `docker_validate` before merging and restrict bypasses.
 
+The `ruby-image-pins` CI check compares both DHI digests against the registry
+when the Dockerfile's Ruby version or image pins change. Make this check
+required on the default branch and restrict bypasses so an absent or failed
+result blocks merging. Publication also requires the check to pass.
+
 The `stable` production channel and the `test` workflow runtime follow verified
 default-branch builds. Pin a digest for deployment. Full commit SHA tags and
 build attestations identify the source revision.
