@@ -264,7 +264,7 @@ jobs:
 
       - name: Run droast (Dockerfile linter)
         if: &trusted_docker_source github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
-        uses: immanuwell/dockerfile-roast@1.8.0
+        uses: immanuwell/dockerfile-roast@1.9.0
 
       - name: Set up Docker Buildx
         if: *trusted_docker_source
