@@ -52,17 +52,23 @@ module R3x
           entries: [],
           error:,
           provider:,
+          returned_entry_count: 0,
+          truncated: false,
         }
       end
 
       def query_logs(query, start_at:, end_at:, limit:, context: {})
-        raw_entries = logs_client.query(query:, start_at:, end_at:, limit:)
+        query = "#{query} | sort by (_time desc) limit #{limit + 1}"
+        raw_entries = logs_client.query(query:, start_at:, end_at:, limit: limit + 1)
+        returned_entry_count = raw_entries.size
 
         {
           configured: true,
-          entries: raw_entries.filter_map { |entry| normalize_entry(entry, context:) },
+          entries: raw_entries.first(limit).reverse.filter_map { |entry| normalize_entry(entry, context:) },
           error: nil,
           provider: provider_name,
+          returned_entry_count:,
+          truncated: returned_entry_count > limit,
         }
       rescue => e
         error_logs(provider_name, e.message)
@@ -217,6 +223,8 @@ module R3x
           entries: [],
           error: nil,
           provider: nil,
+          returned_entry_count: 0,
+          truncated: false,
         }
       end
     end
