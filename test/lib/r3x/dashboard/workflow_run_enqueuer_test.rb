@@ -20,18 +20,17 @@ module R3x
       end
 
       test "enqueue without trigger key uses the persisted direct recurring target with manual arguments" do
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:123"],
           queue_name: "critical",
           priority: 7,
-          static: false,
         )
 
         request_id = nil
-        assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
+        assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
           request_id = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
         end
 
@@ -43,14 +42,13 @@ module R3x
       end
 
       test "enqueue without trigger key prefers current recurring task metadata over the last run" do
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:123"],
           queue_name: "critical",
           priority: 7,
-          static: false,
         )
         DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -63,7 +61,7 @@ module R3x
         )
 
         request_id = nil
-        assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
+        assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
           request_id = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
         end
 
@@ -85,7 +83,7 @@ module R3x
         )
 
         request_id = nil
-        assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
+        assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
           request_id = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: nil).enqueue!
         end
 
@@ -100,27 +98,25 @@ module R3x
         ensure_workflow_job_class("FooBar")
         ensure_workflow_job_class("Foo1bar")
 
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:foo_bar:schedule:1",
           schedule: "0 * * * *",
           class_name: "Workflows::FooBar",
           arguments: ["schedule:1"],
           queue_name: "expected",
           priority: 7,
-          static: false,
         )
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:foo1bar:schedule:1",
           schedule: "0 * * * *",
           class_name: "Workflows::Foo1bar",
           arguments: ["schedule:1"],
           queue_name: "wrong",
           priority: 1,
-          static: false,
         )
 
         request_id = nil
-        assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
+        assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
           request_id = Workflow::RunEnqueuer.new(workflow_key: "foo_bar", trigger_key: nil).enqueue!
         end
 
@@ -132,18 +128,17 @@ module R3x
       end
 
       test "enqueue with recurring workflow trigger uses direct workflow class and queue metadata" do
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:123"],
           queue_name: "critical",
           priority: 7,
-          static: false,
         )
 
         request_id = nil
-        assert_difference -> { SolidQueue::Job.where(class_name: "R3x::Workflow::EnqueueJob").count }, 1 do
+        assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
           request_id = Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: "schedule:123").enqueue!
         end
 

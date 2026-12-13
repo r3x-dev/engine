@@ -34,6 +34,11 @@ module R3x
           @class_names_to_keys ||= recurring_task_class_names_to_keys.merge(observed_class_names_to_keys)
         end
 
+        # A retained request can outlive the last run of a manual-only workflow.
+        def workflow_key_for(class_name)
+          class_names_to_keys.fetch(class_name) { workflow_key_from_class_name(class_name) }
+        end
+
         private
 
         def build_entry(workflow_key)
@@ -86,7 +91,7 @@ module R3x
           @observed_workflow_class_names_to_keys ||= ::Dashboard::Run
             .direct_workflows
             .distinct
-            .pluck(:class_name)
+            .pluck(:job_class)
             .each_with_object({}) do |class_name, mapping|
               workflow_key = workflow_key_from_class_name(class_name)
               next if workflow_key.blank?

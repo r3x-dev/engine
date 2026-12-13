@@ -16,27 +16,20 @@ module R3x
         TestDbCleanup.clear_runtime_tables!
       end
 
-      test "counts distinct activity without instantiating job rows" do
-        ["resumed-run", "resumed-run", nil, nil, "", "", " ", " "].each do |active_job_id|
-          DashboardJobRows.create_job!(
-            job_class_name: WORKFLOW_JOB_CLASS_NAME,
-            arguments: [],
-            active_job_id:,
-            created_at: 2.hours.ago,
-            finished_at: 1.hour.ago,
-          )
-        end
-        failed = DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: "resumed-run", created_at: 30.minutes.ago,
+      test "counts a job with multiple recent attempts once without loading job rows" do
+        job = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 2.days.ago, scheduled_at: 1.hour.from_now,
         )
-        SolidQueue::FailedExecution.create!(job_id: failed.id, error: "failure", created_at: 20.minutes.ago)
+        3.times do
+          job.executions.create!(created_at: 1.hour.ago, finished_at: 50.minutes.ago)
+        end
         instantiated_rows = []
         subscriber = ->(event) do
           instantiated_rows << event.payload[:record_count] if event.payload[:class_name] == "Dashboard::Run"
         end
 
         ActiveSupport::Notifications.subscribed(subscriber, "instantiation.active_record") do
-          assert_equal 7, Workflow::RunCounts.new.recent_activity_count(window: 24.hours)
+          assert_equal 1, Workflow::RunCounts.new.recent_activity_count(window: 24.hours)
         end
 
         assert_empty instantiated_rows
@@ -77,7 +70,7 @@ module R3x
           created_at: 4.hours.ago,
           updated_at: 3.hours.ago,
         )
-        SolidQueue::FailedExecution.create!(job_id: failed_job.id, error: "boom", created_at: 3.hours.ago)
+        DashboardJobRows.fail_job!(job_id: failed_job.id, error: "boom", created_at: 3.hours.ago)
 
         running_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -85,7 +78,7 @@ module R3x
           created_at: 6.hours.ago,
           updated_at: 5.hours.ago,
         )
-        claim_job!(running_job, claimed_at: 20.minutes.ago)
+        running_job.update!(performed_at: 20.minutes.ago)
 
         queued_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -93,21 +86,14 @@ module R3x
           created_at: 12.hours.ago,
           updated_at: 12.hours.ago,
         )
-        SolidQueue::ReadyExecution.find_by!(job_id: queued_job.id).update!(created_at: 15.minutes.ago)
+        queued_job.update!(scheduled_at: 15.minutes.ago)
 
-        scheduled_job = DashboardJobRows.create_job!(
+        DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
           created_at: 2.days.ago,
           updated_at: 2.days.ago,
           scheduled_at: 45.minutes.ago,
-        )
-        SolidQueue::ScheduledExecution.create!(
-          job_id: scheduled_job.id,
-          queue_name: scheduled_job.queue_name,
-          priority: scheduled_job.priority,
-          scheduled_at: 45.minutes.ago,
-          created_at: 2.days.ago,
         )
 
         DashboardJobRows.create_job!(
@@ -133,16 +119,12 @@ module R3x
       end
 
       test "does not count future scheduled runs as recent activity" do
-        scheduled_job = DashboardJobRows.create_job!(
+        DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
           created_at: Time.current,
           updated_at: Time.current,
           scheduled_at: 2.hours.from_now,
-        )
-        SolidQueue::ScheduledExecution.find_by!(job_id: scheduled_job.id).update!(
-          scheduled_at: 2.hours.from_now,
-          created_at: Time.current,
         )
 
         counts = Workflow::RunCounts.new
@@ -150,33 +132,15 @@ module R3x
         assert_equal 0, counts.recent_activity_count(window: 24.hours)
       end
 
-      test "does not count scheduled resumed fragments as running" do
-        active_job_id = "aj-counted-resume"
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 3.minutes.ago,
-          created_at: 5.minutes.ago,
-          updated_at: 3.minutes.ago,
-        )
+      test "does not count scheduled resumptions as running" do
         resumed_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
-          active_job_id:,
           created_at: 3.minutes.ago,
           updated_at: 3.minutes.ago,
           scheduled_at: 2.minutes.from_now,
         )
-        resumed_job.update!(arguments: resumed_job.arguments.merge("resumptions" => 1))
-        SolidQueue::ReadyExecution.where(job_id: resumed_job.id).delete_all
-        scheduled_execution = SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: resumed_job.id)
-        scheduled_execution.update!(
-          queue_name: resumed_job.queue_name,
-          priority: resumed_job.priority,
-          scheduled_at: resumed_job.scheduled_at,
-          created_at: resumed_job.created_at,
-        )
+        resumed_job.update!(serialized_params: resumed_job.serialized_params.merge("resumptions" => 1))
 
         assert_equal 0, Workflow::RunCounts.new.running_count
       end
@@ -188,33 +152,16 @@ module R3x
           created_at: 2.hours.ago,
           updated_at: 2.hours.ago,
         )
-        claim_job!(running_job, claimed_at: 2.hours.ago)
+        running_job.update!(performed_at: 2.hours.ago)
 
-        active_job_id = "aj-counted-sleeping"
-        DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          active_job_id:,
-          finished_at: 2.hours.ago,
-          created_at: 3.hours.ago,
-          updated_at: 2.hours.ago,
-        )
         sleeping_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
-          active_job_id:,
           created_at: 2.hours.ago,
           updated_at: 2.hours.ago,
           scheduled_at: 1.hour.from_now,
         )
-        sleeping_job.update!(arguments: sleeping_job.arguments.merge("resumptions" => 1))
-        SolidQueue::ReadyExecution.where(job_id: sleeping_job.id).delete_all
-        SolidQueue::ScheduledExecution.find_or_initialize_by(job_id: sleeping_job.id).update!(
-          queue_name: sleeping_job.queue_name,
-          priority: sleeping_job.priority,
-          scheduled_at: sleeping_job.scheduled_at,
-          created_at: sleeping_job.created_at,
-        )
+        sleeping_job.update!(serialized_params: sleeping_job.serialized_params.merge("resumptions" => 1))
 
         75.times do |index|
           DashboardJobRows.create_job!(
@@ -231,28 +178,13 @@ module R3x
       private
 
       def seed_runtime_catalog
-        SolidQueue::RecurringTask.create!(
+        ::Dashboard::RecurringTask.create!(
           key: "workflow:test_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
           arguments: ["schedule:abc123"],
           queue_name: "default",
-          static: false,
         )
-      end
-
-      def claim_job!(job, claimed_at:)
-        process = SolidQueue::Process.create!(
-          kind: "Worker",
-          last_heartbeat_at: Time.current,
-          pid: Process.pid,
-          hostname: "test",
-          metadata: "{}",
-          name: "test-worker-#{job.id}",
-          created_at: Time.current,
-        )
-
-        SolidQueue::ClaimedExecution.create!(job_id: job.id, process_id: process.id, created_at: claimed_at)
       end
     end
   end

@@ -78,7 +78,7 @@ module R3x
         end
 
         def build_run_summary(run, workflow_key)
-          Workflow::LogicalRun.new(jobs: related_jobs_for(run), workflow_key:).summary
+          Workflow::LogicalRun.new(job: run, workflow_key:).summary(include_error_details: true)
         end
 
         def compare_workflows(left, right)
@@ -247,28 +247,6 @@ module R3x
 
         def latest_visible_runs
           ::Dashboard::Run.latest_activity_candidates(class_names: catalog.class_names_to_keys.keys)
-        end
-
-        def related_jobs_for(run)
-          return [run] if run.active_job_id.blank?
-
-          related_jobs_by_active_job_id.fetch(run.active_job_id, [run])
-        end
-
-        def related_jobs_by_active_job_id
-          @related_jobs_by_active_job_id ||= begin
-            active_job_ids = latest_visible_runs.map(&:active_job_id).compact_blank.uniq
-
-            if active_job_ids.empty?
-              {}
-            else
-              ::Dashboard::Run
-                .with_execution_associations
-                .where(active_job_id: active_job_ids)
-                .to_a
-                .group_by(&:active_job_id)
-            end
-          end
         end
 
         def compare_latest_runs(left, right)

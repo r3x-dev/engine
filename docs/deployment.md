@@ -55,8 +55,9 @@ group. The runtime image has no shell or package manager.
   [workflow catalog configuration](environment.md#workflow-runtime) for the catalog
   requirements and CLI commands that use it. Scheduling validates the catalog before
   updating persisted tasks, so a bad mount cannot sweep them.
-- `SOLID_QUEUE_SHUTDOWN_TIMEOUT_SECONDS`: optional graceful shutdown timeout
-  for Solid Queue. Defaults to `900` seconds in production.
+- `GOOD_JOB_SHUTDOWN_TIMEOUT`: optional graceful shutdown timeout
+  for GoodJob. Defaults to `900` seconds in production. Clustered Puma running GoodJob
+  requires a nonnegative timeout and adds it to Puma's worker shutdown budget.
 - `R3X_LOG_FORMAT=json` or `plain` (default `plain`): controls app log output
   format. Structured JSON is required for the dashboard log view.
 - `R3X_LOGS_PROVIDER=victorialogs` and `R3X_VICTORIA_LOGS_URL`: optional
@@ -92,9 +93,26 @@ at boot. Rails still eager-loads some framework controllers during production
 boot, so the jobs profile also keeps `ActionController::Base.include_all_helpers`
 disabled to avoid helper-path scans pulling web-only constants back in.
 
+GoodJob loads the cron schedule when each scheduler starts. For catalog updates that change
+triggers, stop every process running the old schedule before starting the new scheduler revision.
+This includes combined Puma processes. An older process can continue firing a removed trigger
+after a new scheduler has removed its dashboard entry.
+
+Use a single scheduler with a stop-before-start rollout (for example, Kubernetes
+`Recreate`). The unique index on `(cron_key, cron_at)` protects a retained occurrence
+of the same key. Two revisions using different keys can both enqueue work.
+Check jobs already queued under old keys before removing triggers.
+
+By default, occurrences missed while the scheduler is down are skipped. Record the
+last occurrence and reconcile any gaps. GoodJob can look back on startup with
+`GOOD_JOB_CRON_GRACEFUL_RESTART_PERIOD` in seconds. Review this separately for a
+fresh database, a new trigger or a schedule change. With no retained history it can
+enqueue past occurrences. Keep the lookback within the retention window and check
+for prior deliveries before enabling it.
+
 ### Single-Process Puma Deployment
 
-Plain `bin/rails server` defaults to the combined web, Solid Queue, and workflow process. For an
+Plain `bin/rails server` defaults to the combined web, GoodJob, and workflow process. For an
 explicit web-only process, use:
 
 ```sh
@@ -107,13 +125,57 @@ mount.
 
 ### Generic Jobs Entrypoint
 
-`bin/jobs` keeps the default Solid Queue CLI behavior. In split Kubernetes
-deployments prefer `bin/jobs-worker` and `bin/jobs-scheduler` to select the role. Each command
-overrides inherited `SOLID_QUEUE_CONFIG` and `SOLID_QUEUE_SKIP_RECURRING` for that role.
-That is also why the chart should not set `R3X_RUNTIME_PROFILE`: the command
-already chooses the correct runtime profile. `workflow_cli` is only for the
-local/operator `bin/workflow` wrapper and is not something pods should set
-directly.
+`bin/jobs` loads the workflow catalog and runs GoodJob workers and cron together.
+Set `JOB_THREADS` to size both the worker and its database pool. GoodJob CLI overrides
+that require more connections per process than the available pool fail at startup.
+Combined Puma also checks that a finite database pool can serve both web and job threads.
+Budget one additional PostgreSQL session per GoodJob notifier outside the Active Record pool.
+
+### Switching from Solid Queue
+
+1. Pin and test matching engine and catalog releases, including images used for
+   catalog checks. Moving tags can change as soon as the engine merges. Replace
+   Solid Queue APIs such as `limits_concurrency` in the matching catalog. To queue
+   all submissions and limit simultaneous attempts, use a shared GoodJob label,
+   `apply_label: true` and `perform_limit`. An enqueue limit can reject submissions.
+   Verify retries and continuations, which can release the slot between attempts.
+2. Pause all submissions and the old scheduler. Drain ready, claimed, blocked and
+   delayed jobs, retries, continuations and dashboard requests with the old workers.
+   Reconcile failed jobs and uncertain external writes. Record the last scheduled
+   occurrences, stop all old writers and keep the old database and a verified backup.
+3. Provision an **empty PostgreSQL database**. Verify the target identity and absence
+   of legacy queue tables before preparing it. An in-place `db:prepare` can leave
+   both backends in the same database with work stranded in the old tables. Point
+   `R3X_DATABASE_URL` at the new database and run `bin/rails db:prepare` once before
+   starting services. Verify roles, schema and routing. Queue history starts empty.
+4. Before enabling work, reconcile each workflow's unfinished deliveries, including
+   pending attempts and confirmed responses saved in jobs or Solid Cache. Verify
+   source acknowledgments separately. Restore the required cache entries, including
+   `ctx.durable_set` markers, with their namespace, encoding and remaining lifetime,
+   or rebuild them from verified outcomes. A missing marker cannot establish that
+   a send failed. Verify that a known delivery is skipped and an unknown outcome is
+   held for reconciliation. Keep affected workflows disabled until then.
+5. Switch scaler and monitoring database targets, permissions, queries and alerts
+   together. A fleet scaled to zero must wake for dashboard requests as well as due
+   workflow jobs. Include interrupted work awaiting recovery and test scale-down
+   during long runs. Set `GOOD_JOB_SHUTDOWN_TIMEOUT` per role below its termination
+   grace period with time for process exit. Check the queue after shutdown.
+6. Start the matching scheduler, workers and web. Verify the expected triggers,
+   actual cron inserts, worker pickup and a dashboard run without external effects
+   before reopening submissions. The first occurrence has no previous history in
+   the new database.
+
+#### Rolling back the switch
+
+Stop new submissions, schedulers and writers first. Check for work accepted on
+the new side. If there was none, restore the pinned old engine, catalog, database
+URL, scaling and monitoring configuration together. Restore one scheduling owner.
+
+After new writes, preserve both databases and reconcile requests, queued work,
+cache entries and external receipts since the cutover. Resolve uncertain outcomes
+with the destination before retrying. Update the returning system with verified
+state before resuming, or repair the new deployment in place. Switching images,
+restoring an older backup or rolling back migrations cannot reverse deliveries.
 
 ## Database Preparation
 
@@ -126,9 +188,38 @@ Prepare the database before starting a process that synchronizes recurring tasks
 `bin/rails db:prepare` before the runtime command. When starting a runtime command
 directly, run `bin/rails db:prepare` first for the same environment.
 
-Recurring-task synchronization errors propagate and abort startup. Missing databases
-or queue tables are errors at this stage, just like invalid SQL or missing database
-permissions; the process does not continue with scheduling silently skipped.
+Schedulers and workers check for GoodJob tables and read the settings and
+process schema at startup. Before updating dashboard metadata the scheduler
+issues a zero-row insert to check queue write access and the unique cron index.
+Even without advisory heartbeat, GoodJob recovers inactive processes. The
+scheduler needs to update jobs, release and promote concurrency claims and
+delete stale process rows. Advisory heartbeat also needs process registration
+and updates. Workers check grants for jobs, executions, processes and claims.
+With either automatic cleanup interval enabled, they also need to read and
+delete expired jobs, executions and batches. A zero-row update verifies a
+writable connection. Combined processes validate worker access before
+publishing schedules. Workers do not require the dashboard schedule table.
+
+A missing database, a failed queue check or an invalid catalog aborts startup.
+These checks do not exercise callbacks or guarantee later dispatch.
+
+### Dashboard schedule sync
+
+The scheduler builds cron from the mounted catalog at startup. It also writes
+a snapshot to `r3x_recurring_tasks` for web processes that do not load packs.
+If the database rejects that write, the scheduler rolls back the snapshot
+update, logs `Dashboard schedule sync failed` and rechecks GoodJob before
+continuing cron. Dashboard read errors still propagate. A successful `/up`
+does not check the snapshot.
+
+Alert on that message. Pause dashboard submissions during schedule changes
+and on a sync failure. The panel can show old times and trigger keys, omit
+new ones or route requests to an old queue. Repair the table or grants and
+restart the scheduler using the same stop-before-start procedure. Compare
+the saved keys, classes, schedules and queues with the deployed catalog and
+confirm actual cron inserts. Check pending requests in all queues before
+reopening submissions. A refresh does not move previously accepted work.
+Reconcile uncertain requests and external effects before any retry.
 
 ## Vault Secrets
 
@@ -189,6 +280,31 @@ that must boot Rails even when the Vault token is broken.
 - `just vault_check` works with both auth modes and is read-only.
 
 ## Operations
+
+### Worker interruption
+
+The dashboard displays GoodJob’s recorded job state. After an abrupt worker exit a job may
+still show `Running` while the worker is down. When a worker picks up the abandoned attempt,
+R3x marks the workflow failed before running its code again. Reconcile any external writes
+before requesting a rerun. Jobs that saved a continuation and queued their next execution
+during graceful shutdown resume normally.
+
+### Scheduler health
+
+In production a scheduler with zero execution threads may have no process row by
+default. To monitor it in PostgreSQL, set `GOOD_JOB_ADVISORY_LOCK_HEARTBEAT=true`
+on the scheduler and use a connection that retains its session. Check an active
+process with `cron_enabled` when schedules are expected. Follow
+`GoodJob::Process.active` for lock ownership and expiry. A stale record can outlive
+its process. Workers can legitimately scale to zero.
+
+On the optional internal GoodJob CLI probe port, `/status/started` checks the
+execution pools and `/status/connected` also checks the notifier. Both can stay
+green while cron writes fail. Monitor `GoodJob background task failed` and
+`Notifier errored`, missing metrics and actual `good_jobs` occurrences by
+`cron_key` and `cron_at` against the deployed schedule. Track worker attempts,
+terminal workflow outcomes and admission failures separately. Verify prior work
+and deliveries before making up a missed occurrence.
 
 ### Dashboard Access
 

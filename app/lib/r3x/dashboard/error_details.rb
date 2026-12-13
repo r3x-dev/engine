@@ -4,6 +4,7 @@ module R3x
   module Dashboard
     class ErrorDetails
       def initialize(error)
+        @error = error
         @details = R3x::ErrorDetails.new(error)
       end
 
@@ -12,7 +13,9 @@ module R3x
       end
 
       def body
-        details.body
+        return details.body unless error.is_a?(Hash) && details.structured
+
+        [[details.error_class, details.message].compact_blank.join(": "), *details.backtrace].compact_blank.join("\n")
       end
 
       def details_visible?
@@ -25,7 +28,7 @@ module R3x
 
       private
 
-      attr_reader :details
+      attr_reader :details, :error
     end
   end
 end

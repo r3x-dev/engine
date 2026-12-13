@@ -51,7 +51,7 @@ Keep attempts and total waits bounded. Check its installed API rather than copyi
 a long option/default inventory into the pack.
 
 For multi-minute outages, disable the client's request retries for that workflow and
-use bounded Active Job `retry_on` so Solid Queue schedules the wait. Use client-owned
+use bounded Active Job `retry_on` so GoodJob schedules the wait. Use client-owned
 exception classes and save content/intent before retry. Do not add explicit retries for authorization
 or configuration failures. Do not add blanket retries for writes with unknown outcomes; see
 [state and delivery](state-and-delivery.md).

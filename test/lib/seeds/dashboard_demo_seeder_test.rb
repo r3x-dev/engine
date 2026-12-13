@@ -34,7 +34,7 @@ module Seeds
 
       assert_equal %w[failed finished finished running scheduled sleeping], runs.map { |run| run[:status] }.sort
       assert_equal 1, runs.find { |run| run[:workflow_key] == "demo_workshop_monitoring" }[:resumptions]
-      assert_equal 6, SolidQueue::RecurringTask.where("key LIKE ?", "workflow:demo_%").count
+      assert_equal 6, Dashboard::RecurringTask.where("key LIKE ?", "workflow:demo_%").count
     end
 
     test "re-seeding replaces demo records instead of duplicating them" do
@@ -70,13 +70,8 @@ module Seeds
 
     def runtime_counts
       {
-        claimed: SolidQueue::ClaimedExecution.count,
-        failed: SolidQueue::FailedExecution.count,
-        jobs: SolidQueue::Job.count,
-        processes: SolidQueue::Process.count,
-        ready: SolidQueue::ReadyExecution.count,
-        recurring_tasks: SolidQueue::RecurringTask.count,
-        scheduled: SolidQueue::ScheduledExecution.count,
+        jobs: GoodJob::Job.count,
+        recurring_tasks: Dashboard::RecurringTask.count,
       }
     end
   end

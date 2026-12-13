@@ -14,10 +14,8 @@
   <%= link_to "Overview", root_path %>
   <span>/</span>
   <%= link_to "Runs", workflow_runs_path %>
-  <% if @run[:known_workflow] %>
-    <span>/</span>
-    <%= link_to @run[:workflow_title], workflow_path(@run[:workflow_key]) %>
-  <% end %>
+  <span>/</span>
+  <%= dashboard_workflow_link(@run) %>
   <span>/</span>
   <span aria-current="page">Run <%= @run[:job_id] %></span>
 </nav>

@@ -30,16 +30,16 @@ module R3x
         )
       end
 
-      private
-
-      attr_reader :workflow_class, :trigger_key, :trigger_payload, :active_job_id
-
       def resolve_trigger
         return manual_trigger if trigger_key.nil?
         return manual_trigger if manual_trigger.unique_key == trigger_key
 
         workflow_class.triggers_by_key[trigger_key] || unknown_trigger!
       end
+
+      private
+
+      attr_reader :workflow_class, :trigger_key, :trigger_payload, :active_job_id
 
       def manual_trigger
         workflow_class.triggers.find(&:manual?) || Triggers::Manual.new
