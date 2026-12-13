@@ -5,6 +5,8 @@ require "test_helper"
 module R3x
   module Dashboard
     class ApplicationHelperTest < ActionView::TestCase
+      include DashboardTestWorkflows
+
       test "dashboard timestamp renders absolute time without relative copy" do
         rendered = dashboard_timestamp(Time.zone.parse("2026-04-15T12:00:01Z"))
 
@@ -51,12 +53,15 @@ module R3x
         assert_equal "manual/default", dashboard_trigger_key_label(nil)
       end
 
-      test "dashboard run trigger label prefers schedule from persisted recurring task" do
-        assert_equal(
-          'schedule:"15 * * * *"',
-          dashboard_run_trigger_label(trigger_key: "schedule:inventory", trigger_schedule: "15 * * * *"),
+      test "dashboard run trigger label prefers the current schedule" do
+        stub_schedule(
+          key: "workflow:stock:schedule:inventory",
+          class_name: DashboardTestWorkflows.ensure_class("Stock"),
+          schedule: "15 * * * *",
         )
-        assert_equal "inventory", dashboard_run_trigger_label(trigger_key: "schedule:inventory")
+
+        assert_equal 'schedule:"15 * * * *"', dashboard_run_trigger_label(workflow_key: "stock", trigger_key: "schedule:inventory")
+        assert_equal "inventory", dashboard_run_trigger_label(workflow_key: "other", trigger_key: "schedule:inventory")
       end
 
       test "dashboard log state empty message prefers waiting copy for refreshable panels" do

@@ -5,6 +5,7 @@ require_relative "../fixtures/workflows/admission_workflow/workflow"
 require_relative "../fixtures/workflows/continuable_workflow/workflow"
 
 class DashboardTest < ActionDispatch::IntegrationTest
+  include DashboardTestWorkflows
   include ActiveJob::TestHelper
 
   WORKFLOW_JOB_CLASS_NAME = DashboardTestWorkflows.ensure_class("TestWorkflow").freeze
@@ -13,11 +14,10 @@ class DashboardTest < ActionDispatch::IntegrationTest
     clear_tables
     clear_enqueued_jobs
     @trigger = "schedule:abc123".freeze
-    Dashboard::RecurringTask.create!(
+    stub_schedule(
       key: "workflow:test_workflow:#{@trigger}",
       schedule: "0 * * * *",
       class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: [@trigger],
       queue_name: "default",
     )
     @job = DashboardJobRows.create_job!(
@@ -1164,6 +1164,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   def clear_tables
+    @dashboard_cron&.clear
     TestDbCleanup.clear_runtime_tables!
   end
 
@@ -1174,11 +1175,10 @@ class DashboardTest < ActionDispatch::IntegrationTest
   def create_dashboard_workflow(workflow_key:, trigger_key:, run_status: nil, recorded_at: nil)
     job_class_name = DashboardTestWorkflows.ensure_class(workflow_key.camelize)
 
-    Dashboard::RecurringTask.create!(
+    stub_schedule(
       key: "workflow:#{workflow_key}:#{trigger_key}",
       schedule: "0 * * * *",
       class_name: job_class_name,
-      arguments: [trigger_key],
       queue_name: "default",
     )
 

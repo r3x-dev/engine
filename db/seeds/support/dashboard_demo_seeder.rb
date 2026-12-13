@@ -2,13 +2,13 @@
 
 module Seeds
   class DashboardDemoSeeder
-    DEMO_CLASS_PREFIX = "Demo::Dashboard::".freeze
+    DEMO_CLASS_PREFIX = "Workflows::DashboardDemo::Demo".freeze
 
     def seed!
       clear_demo_data!
 
       demo_definitions.map do |definition|
-        create_recurring_task!(definition)
+        ensure_demo_job_class!(definition.fetch(:class_name))
         create_run!(definition)
       end
     end
@@ -29,10 +29,9 @@ module Seeds
       [
         {
           workflow_key: "demo_monitoring",
-          class_name: "#{DEMO_CLASS_PREFIX}MonitoringJob",
+          class_name: "#{DEMO_CLASS_PREFIX}Monitoring",
           queue_name: "default",
           priority: 0,
-          schedule: "15 * * * *",
           trigger_key: "schedule:hourly",
           status: "finished",
           created_at: now - 18.hours,
@@ -41,10 +40,9 @@ module Seeds
         },
         {
           workflow_key: "demo_feed_watch",
-          class_name: "#{DEMO_CLASS_PREFIX}FeedWatchJob",
+          class_name: "#{DEMO_CLASS_PREFIX}FeedWatch",
           queue_name: "feeds",
           priority: 10,
-          schedule: "*/10 * * * *",
           trigger_key: "schedule:external",
           status: "failed",
           created_at: now - 3.hours,
@@ -58,10 +56,9 @@ module Seeds
         },
         {
           workflow_key: "demo_invoice_dispatch",
-          class_name: "#{DEMO_CLASS_PREFIX}InvoiceDispatchJob",
+          class_name: "#{DEMO_CLASS_PREFIX}InvoiceDispatch",
           queue_name: "mailers",
           priority: 5,
-          schedule: "0 */6 * * *",
           trigger_key: "schedule:dispatch",
           status: "running",
           created_at: now - 12.minutes,
@@ -70,10 +67,9 @@ module Seeds
         },
         {
           workflow_key: "demo_inventory_sync",
-          class_name: "#{DEMO_CLASS_PREFIX}InventorySyncJob",
+          class_name: "#{DEMO_CLASS_PREFIX}InventorySync",
           queue_name: "low",
           priority: 20,
-          schedule: "*/5 * * * *",
           trigger_key: "schedule:inventory",
           status: "finished",
           created_at: now - 24.minutes,
@@ -82,10 +78,9 @@ module Seeds
         },
         {
           workflow_key: "demo_retention_cleanup",
-          class_name: "#{DEMO_CLASS_PREFIX}RetentionCleanupJob",
+          class_name: "#{DEMO_CLASS_PREFIX}RetentionCleanup",
           queue_name: "maintenance",
           priority: 30,
-          schedule: "30 2 * * *",
           trigger_key: "schedule:nightly",
           status: "scheduled",
           created_at: now - 5.minutes,
@@ -94,10 +89,9 @@ module Seeds
         },
         {
           workflow_key: "demo_workshop_monitoring",
-          class_name: "#{DEMO_CLASS_PREFIX}WorkshopMonitoringJob",
+          class_name: "#{DEMO_CLASS_PREFIX}WorkshopMonitoring",
           queue_name: "default",
           priority: 0,
-          schedule: "0 12 * * *",
           trigger_key: "schedule:workshop",
           status: "sleeping",
           created_at: now - 4.minutes,
@@ -111,19 +105,6 @@ module Seeds
 
     def clear_demo_data!
       GoodJob::Job.where("job_class LIKE ?", "#{DEMO_CLASS_PREFIX}%").destroy_all
-      Dashboard::RecurringTask.where(key: demo_definitions.map { |definition| recurring_task_key(definition) }).delete_all
-    end
-
-    def create_recurring_task!(definition)
-      ensure_demo_job_class!(definition.fetch(:class_name))
-
-      Dashboard::RecurringTask.create!(
-        key: recurring_task_key(definition),
-        schedule: definition.fetch(:schedule),
-        class_name: definition.fetch(:class_name),
-        arguments: [definition.fetch(:trigger_key)],
-        queue_name: definition.fetch(:queue_name),
-      )
     end
 
     def ensure_demo_job_class!(class_name)
@@ -166,10 +147,6 @@ module Seeds
       )
 
       definition.merge(job_id:)
-    end
-
-    def recurring_task_key(definition)
-      "workflow:#{definition.fetch(:workflow_key)}:#{definition.fetch(:trigger_key)}"
     end
 
     def serialized_job_payload(job_class_name:, arguments:, queue_name:, priority:, continuation: nil, resumptions: 0)

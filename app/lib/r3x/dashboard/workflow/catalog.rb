@@ -10,16 +10,15 @@ module R3x
 
         def find!(workflow_key)
           workflow_key = workflow_key.to_s
-          raise KeyError, "Unknown workflow '#{workflow_key}'" unless workflow_keys.include?(workflow_key)
+          return build_entry(workflow_key) if workflow_keys.include?(workflow_key)
 
-          build_entry(workflow_key)
+          raise ::Dashboard::Schedules::Unavailable if ::Dashboard::Schedules.unavailable
+
+          raise KeyError, "Unknown workflow '#{workflow_key}'"
         end
 
         def workflow_keys
-          @workflow_keys ||= begin
-            keys = workflow_keys_from_recurring_tasks + observed_class_names_to_keys.values
-            keys.compact.uniq.sort
-          end
+          @workflow_keys ||= (recurring_tasks_by_workflow_key.keys | observed_class_names_to_keys.values).sort
         end
 
         def recurring_tasks_for(workflow_key)
@@ -36,7 +35,9 @@ module R3x
 
         # A retained request can outlive the last run of a manual-only workflow.
         def workflow_key_for(class_name)
-          class_names_to_keys.fetch(class_name) { workflow_key_from_class_name(class_name) }
+          return unless class_name.to_s.start_with?("Workflows::")
+
+          class_name.demodulize.underscore
         end
 
         private
@@ -44,35 +45,18 @@ module R3x
         def build_entry(workflow_key)
           {
             class_name: class_names_for(workflow_key).first,
-            trigger_count: trigger_keys_for(workflow_key).size,
+            trigger_count: recurring_tasks_for(workflow_key).size,
             workflow_key:,
             title: workflow_key.titleize,
           }
         end
 
-        def trigger_keys_for(workflow_key)
-          recurring_tasks_for(workflow_key).filter_map(&:trigger_key).uniq.sort
-        end
-
-        def workflow_keys_from_recurring_tasks
-          recurring_tasks_by_workflow_key.keys
-        end
-
-        def recurring_tasks
-          @recurring_tasks ||= ::Dashboard::RecurringTask.workflow_tasks.to_a
-        end
-
         def recurring_tasks_by_workflow_key
-          @recurring_tasks_by_workflow_key ||= recurring_tasks.group_by(&:workflow_key)
+          @recurring_tasks_by_workflow_key ||= ::Dashboard::Schedules.all.group_by(&:workflow_key)
         end
 
         def recurring_task_class_names_to_keys
-          @recurring_task_class_names_to_keys ||= recurring_tasks.each_with_object({}) do |task, mapping|
-            class_name = task.direct_workflow_class_name
-            next if class_name.blank?
-
-            mapping[class_name] ||= task.workflow_key
-          end
+          @recurring_task_class_names_to_keys ||= ::Dashboard::Schedules.all.to_h { |task| [task.class_name, task.workflow_key] }
         end
 
         def class_names_by_workflow_key
@@ -84,26 +68,16 @@ module R3x
         end
 
         def observed_class_names_to_keys
-          @observed_class_names_to_keys ||= observed_workflow_class_names_to_keys
-        end
-
-        def observed_workflow_class_names_to_keys
-          @observed_workflow_class_names_to_keys ||= ::Dashboard::Run
+          @observed_class_names_to_keys ||= ::Dashboard::Run
             .direct_workflows
             .distinct
             .pluck(:job_class)
             .each_with_object({}) do |class_name, mapping|
-              workflow_key = workflow_key_from_class_name(class_name)
+              workflow_key = workflow_key_for(class_name)
               next if workflow_key.blank?
 
               mapping[class_name] = workflow_key
             end
-        end
-
-        def workflow_key_from_class_name(class_name)
-          return unless class_name.to_s.start_with?("Workflows::")
-
-          class_name.demodulize.underscore
         end
       end
     end

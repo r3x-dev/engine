@@ -34,18 +34,17 @@ module Seeds
 
       assert_equal %w[failed finished finished running scheduled sleeping], runs.map { |run| run[:status] }.sort
       assert_equal 1, runs.find { |run| run[:workflow_key] == "demo_workshop_monitoring" }[:resumptions]
-      assert_equal 6, Dashboard::RecurringTask.where("key LIKE ?", "workflow:demo_%").count
     end
 
     test "re-seeding replaces demo records instead of duplicating them" do
       seeder = DashboardDemoSeeder.new
 
       seeder.seed!
-      first_counts = runtime_counts
+      first_count = GoodJob::Job.count
 
       seeder.seed!
 
-      assert_equal first_counts, runtime_counts
+      assert_equal first_count, GoodJob::Job.count
     end
 
     test "prints summary when explicitly requested" do
@@ -64,15 +63,6 @@ module Seeds
       assert_includes stdout, "Demo Monitoring"
       assert_includes stdout, "Demo Retention Cleanup"
       assert_includes stdout, "Demo Workshop Monitoring"
-    end
-
-    private
-
-    def runtime_counts
-      {
-        jobs: GoodJob::Job.count,
-        recurring_tasks: Dashboard::RecurringTask.count,
-      }
     end
   end
 end

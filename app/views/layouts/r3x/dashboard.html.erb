@@ -295,10 +295,6 @@
         display: block;
       }
 
-      .trigger-badges {
-        margin-top: 8px;
-      }
-
       .technical-details {
         padding-top: 16px;
         border-top: 1px solid var(--line);
@@ -865,7 +861,7 @@
       <header class="topbar">
         <div class="brand-row">
           <h1 class="brand"><%= link_to "R3x Dashboard", root_path %></h1>
-          <p class="tagline">Workflow runtime from the database</p>
+          <p class="tagline">Workflow schedules and run history</p>
         </div>
 
         <nav class="nav">
@@ -875,6 +871,12 @@
         </nav>
       </header>
 
+      <% if ::Dashboard::Schedules.unavailable %>
+        <p class="failure-summary" role="alert">
+          Schedules unavailable. Only workflows with recorded runs are shown.
+          Run now is disabled until schedules are available.
+        </p>
+      <% end %>
       <%= yield %>
     </div>
 

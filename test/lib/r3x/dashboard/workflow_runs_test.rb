@@ -5,6 +5,8 @@ require "test_helper"
 module R3x
   module Dashboard
     class WorkflowRunsTest < ActiveSupport::TestCase
+      include DashboardTestWorkflows
+
       WORKFLOW_JOB_CLASS_NAME = DashboardTestWorkflows.ensure_class("TestWorkflow").freeze
 
       setup do
@@ -66,7 +68,6 @@ module R3x
         assert_equal "test_workflow", run[:workflow_key]
         assert_equal "finished", run[:status]
         assert_equal "schedule:abc123", run[:trigger_key]
-        assert_equal "0 * * * *", run[:trigger_schedule]
         assert_equal job.created_at, run[:started_at]
       end
 
@@ -298,11 +299,10 @@ module R3x
       private
 
       def seed_runtime_catalog
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:test_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
           queue_name: "default",
         )
       end

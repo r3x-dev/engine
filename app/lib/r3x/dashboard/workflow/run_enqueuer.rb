@@ -10,51 +10,30 @@ module R3x
         end
 
         def enqueue!
-          ::Dashboard::Run.enqueue_direct!(**direct_enqueue_options)
+          catalog = Workflow::Catalog.new
+          tasks = catalog.recurring_tasks_for(workflow_key)
+          raise ::Dashboard::Schedules::Unavailable if ::Dashboard::Schedules.unavailable
+
+          if trigger_key
+            task = tasks.find { |entry| entry.trigger_key == trigger_key }
+            raise KeyError, "Unknown trigger '#{trigger_key}'" unless task
+          else
+            task = tasks.first
+            last_run = ::Dashboard::Run.recent(limit: 1, class_names: catalog.class_names_for(workflow_key)).first
+          end
+
+          target = task || last_run || raise(KeyError, "Unknown workflow '#{workflow_key}'")
+          ::Dashboard::Run.enqueue_direct!(
+            class_name: target.class_name,
+            arguments: trigger_key ? task.arguments : [],
+            queue_name: target.queue_name,
+            priority: target.priority || last_run&.priority,
+          )
         end
 
         private
 
         attr_reader :trigger_key, :workflow_key
-
-        def direct_enqueue_options
-          trigger_key.present? ? trigger_enqueue_options : manual_enqueue_options
-        end
-
-        def trigger_enqueue_options
-          ::Dashboard::Run.trigger_enqueue_options_for(recurring_task) ||
-            raise(KeyError, "No direct workflow enqueue target for '#{workflow_key}'")
-        end
-
-        def manual_enqueue_options
-          catalog_entry = Workflow::Catalog.new.find!(workflow_key)
-
-          ::Dashboard::Run.manual_enqueue_options_for(
-            workflow_key:,
-            class_name: catalog_entry[:class_name],
-            recurring_task: preferred_recurring_task,
-            last_run:,
-          ) || raise(KeyError, "No direct workflow enqueue target for '#{workflow_key}'")
-        end
-
-        def recurring_task
-          @recurring_task ||= ::Dashboard::RecurringTask
-            .find_by_workflow_and_trigger_key!(
-              workflow_key:,
-              trigger_key:,
-            )
-        end
-
-        def preferred_recurring_task
-          @preferred_recurring_task ||= ::Dashboard::RecurringTask.preferred_for_workflow(workflow_key)
-        end
-
-        def last_run
-          @last_run ||= begin
-            run = Workflow::Runs.new(workflow_key:, limit: 1).all.first
-            ::Dashboard::Run.includes(:waiting_claim).find_by(id: run[:job_id]) if run.present?
-          end
-        end
       end
     end
   end

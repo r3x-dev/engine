@@ -18,7 +18,13 @@ module R3x
           raise Thor::Error, error if error
 
           GoodJobSchema.verify_worker! if GoodJobPool.execution_threads(configuration).positive?
-          Boot.load_and_schedule! if @schedule
+          if @schedule
+            Boot.load_and_schedule!
+            # In cluster mode GoodJob's supervisor owns the subprocess health checks.
+            unless configuration.cluster?
+              Rails.configuration.good_job.probe_app = GoodJob::ProbeServer::HealthcheckMiddleware.new(ScheduleProbe)
+            end
+          end
           super
         end
       end

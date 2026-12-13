@@ -31,33 +31,6 @@ module Dashboard
         Dashboard::DirectWorkflowEnqueuer.enqueue!(...)
       end
 
-      def trigger_enqueue_options_for(task)
-        return if task.blank? || task.direct_workflow_class_name.blank?
-
-        {
-          class_name: task.direct_workflow_class_name,
-          arguments: task.arguments,
-          queue_name: task.queue_name,
-          priority: task.priority,
-        }
-      end
-
-      def manual_enqueue_options_for(workflow_key:, class_name: nil, recurring_task: nil, last_run: nil)
-        resolved_class_name = class_name.presence ||
-          recurring_task&.direct_workflow_class_name ||
-          last_run&.class_name ||
-          default_workflow_class_name(workflow_key)
-
-        return if resolved_class_name.blank?
-
-        {
-          class_name: resolved_class_name,
-          arguments: [],
-          queue_name: recurring_task&.queue_name || last_run&.queue_name,
-          priority: recurring_task&.priority || last_run&.priority,
-        }
-      end
-
       def for_status(status)
         status = status.to_s
         return all if status.blank?
@@ -101,10 +74,6 @@ module Dashboard
         else
           argument
         end
-      end
-
-      def default_workflow_class_name(workflow_key)
-        "Workflows::#{workflow_key.to_s.camelize}"
       end
 
       private

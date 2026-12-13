@@ -3,13 +3,13 @@
 <section class="page-header">
   <div>
     <h2>Workflows</h2>
-    <p>Current workflows reconstructed from persisted runtime state, ordered for fast health checks.</p>
+    <p>Scheduled workflows and workflows with recorded runs.</p>
   </div>
 </section>
 
 <section id="workflows-catalog" class="panel table-wrap">
   <% if @workflows.empty? %>
-    <div class="empty">No workflows are visible yet. They will appear here once recurring tasks or direct workflow runs are written to the database.</div>
+    <div class="empty">No workflows to show. Workflows appear with their first schedule or recorded run.</div>
   <% else %>
     <table>
       <thead>
@@ -36,7 +36,7 @@
             <td>
               <%= link_to workflow[:title], workflow_path(workflow[:workflow_key]), class: "title-link" %>
               <div class="meta">
-                <%= pluralize(workflow[:trigger_count], "persisted trigger") %>
+                <%= pluralize(workflow[:trigger_count], "scheduled trigger") unless ::Dashboard::Schedules.unavailable %>
               </div>
             </td>
 
@@ -44,7 +44,7 @@
               <%= dashboard_health_pill(workflow[:health]) %>
             </td>
 
-            <td><%= dashboard_optional_timestamp(workflow[:next_trigger_at], fallback: "Manual only") %></td>
+            <td><%= dashboard_next_trigger(workflow[:next_trigger_at]) %></td>
 
             <td>
               <% if workflow[:last_run].present? %>

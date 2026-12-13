@@ -42,38 +42,16 @@ module R3x
         end
 
         def build_logical_run(job)
-          resolved_workflow_key = class_names_to_keys[job.class_name]
-          return if resolved_workflow_key.blank?
-
-          recurring_task = recurring_task_for(workflow_key: resolved_workflow_key, trigger_key: job.trigger_key)
-          Workflow::LogicalRun.new(job:, workflow_key: resolved_workflow_key, recurring_task:)
-        end
-
-        def recurring_task_for(workflow_key:, trigger_key:)
-          return if trigger_key.blank?
-
-          recurring_tasks_by_workflow_and_trigger_key.dig(workflow_key, trigger_key)
-        end
-
-        def recurring_tasks_by_workflow_and_trigger_key
-          @recurring_tasks_by_workflow_and_trigger_key ||= ::Dashboard::RecurringTask
-            .workflow_tasks
-            .to_a
-            .each_with_object(Hash.new { |hash, key| hash[key] = {} }) do |task, mapping|
-              mapping[task.workflow_key][task.trigger_key] ||= task
-            end
+          key = catalog.workflow_key_for(job.class_name)
+          Workflow::LogicalRun.new(job:, workflow_key: key) if key.present?
         end
 
         def catalog
           @catalog ||= Workflow::Catalog.new
         end
 
-        def class_names_to_keys
-          @class_names_to_keys ||= catalog.class_names_to_keys
-        end
-
         def relevant_class_names
-          workflow_key.present? ? catalog.class_names_for(workflow_key) : class_names_to_keys.keys
+          workflow_key.present? ? catalog.class_names_for(workflow_key) : catalog.class_names_to_keys.keys
         end
       end
     end

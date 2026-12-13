@@ -9,6 +9,10 @@ module R3x
 
       rescue_from KeyError, ActiveRecord::RecordNotFound, with: :render_not_found
 
+      rescue_from ::Dashboard::Schedules::Unavailable do
+        render plain: "Schedules unavailable. Please try again later.", status: :service_unavailable
+      end
+
       private
 
       def logs_configured?

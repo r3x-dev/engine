@@ -55,6 +55,12 @@ module R3x
         )
       end
 
+      def dashboard_next_trigger(time)
+        return "Unavailable" if ::Dashboard::Schedules.unavailable
+
+        dashboard_optional_timestamp(time, fallback: "Manual only")
+      end
+
       def dashboard_optional_timestamp(time, fallback:)
         time.present? ? dashboard_timestamp(time) : fallback
       end
@@ -155,11 +161,8 @@ module R3x
       def dashboard_run_trigger_label(run)
         return "manual/default" if run[:trigger_key].blank?
 
-        if run[:trigger_schedule].present?
-          dashboard_schedule_trigger_label(run[:trigger_schedule])
-        else
-          dashboard_trigger_key_label(run[:trigger_key])
-        end
+        task = ::Dashboard::Schedules.for_trigger(workflow_key: run.fetch(:workflow_key), trigger_key: run.fetch(:trigger_key))
+        task ? dashboard_schedule_trigger_label(task.schedule) : dashboard_trigger_key_label(run[:trigger_key])
       end
 
       def dashboard_workflow_link(run)

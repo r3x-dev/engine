@@ -181,14 +181,15 @@ generation, SQL queries, and log reads. Existing project instructions and valida
 The default web surface is server-rendered and intentionally small:
 
 - `/` shows the workflow overview and recent runtime state
-- `/workflows` shows workflow health reconstructed from persisted queue data
+- `/workflows` shows schedules and workflow health from recent runs
 - `/workflow-runs` shows recent runs inside the GoodJob retention window
 
-Web builds the catalog from observed workflow runs and a copy of the schedules
-written at scheduler startup. Cron runs from the loaded workflow packs. If
-[dashboard sync fails](docs/deployment.md#dashboard-schedule-sync), the copy
-can be stale even while cron runs. Workers reject unknown trigger keys before
-enqueueing a workflow.
+The dashboard combines recorded runs with the schedules loaded by GoodJob.
+Combined Puma reads them locally. In a split deployment, web reads the
+[scheduler's private endpoint](docs/deployment.md#dashboard-schedules)
+at most once per request. When schedules are unavailable the dashboard warns
+you and disables **Run now**. History and reruns remain available. A planned
+time alone cannot confirm dispatch.
 
 Dashboard Run now queues an admission request for a worker that has loaded the
 workflow packs. The web process commits the request and its GoodJob notification
@@ -292,7 +293,7 @@ For production, prefer split processes:
 
 - web process: dashboard and HTTP surface
 - Worker: `bin/jobs-worker` loads workflow packs and executes queued jobs.
-- Scheduler: `bin/jobs-scheduler` loads workflow packs, publishes trigger metadata for the dashboard, and enqueues cron jobs.
+- Scheduler: `bin/jobs-scheduler` loads workflow packs, serves the loaded schedules on its [private probe](docs/deployment.md#dashboard-schedules), and enqueues cron jobs.
 
 `bin/jobs` runs both roles. Set `JOB_THREADS` to size the worker pool and
 `JOB_CONCURRENCY` to set the number of execution processes for standalone workers.

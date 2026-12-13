@@ -4,10 +4,9 @@ module R3x
   module Dashboard
     module Workflow
       class LogicalRun
-        def initialize(job:, workflow_key:, recurring_task: nil)
+        def initialize(job:, workflow_key:)
           @job = job
           @workflow_key = workflow_key
-          @recurring_task = recurring_task
         end
 
         def to_h(include_error_details: false)
@@ -19,7 +18,6 @@ module R3x
             started_at: job.started_at,
             trigger_key: job.trigger_key,
             trigger_payload: job.trigger_payload,
-            trigger_schedule: recurring_task&.schedule,
             workflow_title: workflow_key.titleize,
           )
         end
@@ -55,7 +53,7 @@ module R3x
 
         private
 
-        attr_reader :job, :recurring_task, :workflow_key
+        attr_reader :job, :workflow_key
       end
     end
   end
