@@ -64,7 +64,7 @@ Select the worker or scheduler role through its entrypoint. Use `bin/jobs` for c
 | Name | Required | Used by | Description | Example |
 | --- | --- | --- | --- | --- |
 | `R3X_VAULT_ADDR` | Required when Vault is active | Vault client and boot initializer | Vault base URL. | `R3X_VAULT_ADDR=http://vault.example:8200` |
-| `R3X_VAULT_SECRETS_PATH` | Required to load env from Vault | Vault boot initializer, diagnose command | KV v2 path loaded into `ENV` at boot. Secret payload keys must not start with `R3X_`. | `R3X_VAULT_SECRETS_PATH=secret/data/env/r3x` |
+| `R3X_VAULT_SECRETS_PATH` | Required to load env from Vault | Vault boot initializer, diagnose command | KV v2 path loaded into `ENV` at boot. A key starting with `R3X_` rejects the payload before any of its values are applied. | `R3X_VAULT_SECRETS_PATH=secret/data/env/r3x` |
 | `R3X_VAULT_TOKEN` | Required for token auth | Vault client | Vault token for token auth. | `R3X_VAULT_TOKEN=<token>` |
 | `R3X_VAULT_AUTH_METHOD` | Optional | Vault config | `token` or `kubernetes`. Blank defaults to token auth. | `R3X_VAULT_AUTH_METHOD=kubernetes` |
 | `R3X_VAULT_KUBERNETES_ROLE` | Required for Kubernetes auth | Vault Kubernetes auth | Vault role used for Kubernetes login. | `R3X_VAULT_KUBERNETES_ROLE=r3x` |

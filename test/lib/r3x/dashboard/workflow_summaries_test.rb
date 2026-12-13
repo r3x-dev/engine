@@ -150,6 +150,42 @@ module R3x
         assert_equal "Last run failed", summary.dig(:health, :label)
       end
 
+      test "a previous execution finishing after a newer failure does not hide that failure" do
+        waiting = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 10.minutes.ago, scheduled_at: 1.hour.from_now,
+        )
+        waiting.update!(
+          serialized_params: waiting.serialized_params.merge("continuation" => { "completed" => ["read"] }),
+          updated_at: 3.minutes.ago,
+        )
+        failed = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 5.minutes.ago, finished_at: 2.minutes.ago, error: "broken",
+        )
+        waiting.executions.create!(created_at: 4.minutes.ago, finished_at: 1.minute.ago)
+
+        overview = Overview.new
+
+        assert_equal [failed.id, waiting.id], overview.recent_runs.map { |run| run.fetch(:job_id) }
+        assert_equal failed.id, overview.needs_attention.sole.dig(:last_run, :job_id)
+      end
+
+      test "health follows the latest run from idle through failure to a fresh attempt" do
+        create_dashboard_workflow(workflow_key: "test_workflow", trigger_key: "schedule:daily")
+        health = -> { Workflow::Summaries.new.find!("test_workflow").fetch(:health) }
+
+        assert_equal({ status: "idle", label: "No runs yet", detail: nil }, health.call)
+
+        DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 2.minutes.ago, finished_at: 1.minute.ago, error: "broken",
+        )
+
+        assert_equal({ status: "failed", label: "Last run failed", detail: "broken" }, health.call)
+
+        DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [])
+
+        assert_equal({ status: "healthy", label: "Healthy", detail: nil }, health.call)
+      end
+
       test "last run summary orders sleeping runs by their latest queue activity" do
         recently_ready_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -217,7 +253,9 @@ module R3x
 
         Workflow::Runs.stubs(:new).raises("per-workflow run lookup")
 
-        summaries = Workflow::Summaries.new.all
+        summaries = ActiveRecord::Base.uncached do
+          assert_queries_match(/FROM "r3x_recurring_tasks"/, count: 1) { Workflow::Summaries.new.all }
+        end
 
         assert_equal %w[second_workflow first_workflow], summaries.map { |summary| summary[:workflow_key] }
         assert_equal "Last run failed", summaries.first.dig(:health, :label)

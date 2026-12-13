@@ -11,7 +11,8 @@ module R3x
         def recent_activity_count(window:)
           return 0 if direct_class_names.empty?
 
-          direct_runs.active_during(window.ago..Time.current).count
+          now = Time.current
+          direct_runs.active_during(window.ago(now)..now).count
         end
 
         private

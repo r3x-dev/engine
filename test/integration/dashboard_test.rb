@@ -2,6 +2,7 @@
 
 require "test_helper"
 require_relative "../fixtures/workflows/admission_workflow/workflow"
+require_relative "../fixtures/workflows/continuable_workflow/workflow"
 
 class DashboardTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
@@ -938,8 +939,41 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "Unavailable"
   end
 
+  test "a due continuation leaves the newer failure and its Run now queue in place" do
+    clear_tables
+    class_name = "Workflows::ManualOnlyWorkflow"
+    waiting = DashboardJobRows.create_job!(
+      job_class_name: class_name, arguments: [], queue_name: "batch", priority: 9, scheduled_at: 2.minutes.from_now,
+    )
+    waiting.update!(serialized_params: waiting.serialized_params.merge("continuation" => { "completed" => ["read"] }))
+    travel 1.minute
+    failed = DashboardJobRows.create_job!(
+      job_class_name: class_name, arguments: [], queue_name: "fast", priority: 1, finished_at: Time.current, error: "broken",
+    )
+    travel 2.minutes
+
+    get "/"
+
+    assert_select "#needs-attention a[href=?]", "/workflow-runs/#{failed.id}"
+    assert_select ".overview-recent-runs-table tbody tr:first-child a[href=?]", "/workflow-runs/#{failed.id}"
+
+    post "/workflows/manual_only_workflow/runs"
+
+    assert_response :see_other
+    request = Dashboard::EnqueueRequest.admissions.sole
+
+    assert_equal "fast", request.queue_name
+    assert_equal 1, request.priority
+  end
+
   test "run request follows only its reserved workflow even before admission finishes" do
     request = Dashboard::EnqueueRequest.find(enqueue_request)
+    claim_job!(request)
+    get "/workflows/test_workflow/run-requests/#{request.id}"
+
+    assert_select '[data-r3x-run-status="running"][data-r3x-run-tracking-url]'
+    assert_select "h3", text: "Worker is starting your run"
+
     target = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: request.workflow_job_id, finished_at: Time.current)
     DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], active_job_id: "04410f19-12a8-58ef-9b53-a78d1db70a14")
 
@@ -948,6 +982,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "/workflow-runs/#{target.id}", response.parsed_body.fetch("run_url")
 
+    DashboardJobRows.fail_job!(job_id: request.id, error: "worker stopped")
     get "/workflows/test_workflow/run-requests/#{request.id}"
 
     assert_redirected_to "/workflow-runs/#{target.id}"
@@ -1046,8 +1081,32 @@ class DashboardTest < ActionDispatch::IntegrationTest
       get "/workflow-runs/#{@job.id}.json"
 
       assert_response :success
-      assert_equal({ "status" => "finished" }, response.parsed_body)
+      assert_equal({ "status" => "finished", "resumptions" => 0 }, response.parsed_body)
     end
+  end
+
+  test "successive waits keep the same GoodJob run URL from the first checkpoint" do
+    workflow = Workflows::ContinuableWorkflow
+    previous_adapter = workflow.queue_adapter
+    workflow.queue_adapter = :good_job
+    id = workflow.perform_later.job_id
+
+    2.times do |resumptions|
+      job = GoodJob::Job.find(id)
+      travel_to(job.scheduled_at) { job.perform(lock_id: nil) }
+      get "/workflow-runs/#{id}.json"
+
+      assert_equal({ "status" => "sleeping", "resumptions" => resumptions }, response.parsed_body)
+      assert_equal [id], Dashboard::Run.for_status("sleeping").ids
+
+      get "/workflow-runs/#{id}"
+
+      assert_select "[data-r3x-run-tracking-url=?][data-r3x-resumptions=?]", "/workflow-runs/#{id}.json", resumptions.to_s
+      assert_select ".run-heading", text: /resumptions: 1/ if resumptions == 1
+    end
+  ensure
+    workflow.queue_adapter = previous_adapter
+    workflow.reset_events!
   end
 
   test "unfinished runs track status without a logs provider" do
@@ -1073,6 +1132,8 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Workflow is not loaded"
     assert_includes response.body, "Admitted"
     assert_includes response.body, "check Recent runs for the workflow result"
+    assert_select "a[href=?]", "/workflows/test_workflow/run-requests/#{failed_request_id}", text: failed_request_id
+    assert_select "a[href=?]", "/workflows/test_workflow/run-requests/#{admitted_request.id}", text: admitted_request.id
     assert_equal [@job.id], R3x::Dashboard::Workflow::Runs.new(workflow_key: "test_workflow").all.map { |run| run[:job_id] }
   end
 

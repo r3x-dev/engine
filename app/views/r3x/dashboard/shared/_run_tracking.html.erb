@@ -4,13 +4,12 @@
     const form = event.target.closest("form[data-r3x-run-now]")
     if (!form) return
 
-    if (form.dataset.r3xSubmitting === "true") {
+    const button = form.querySelector("button[type=submit]")
+    if (button.dataset.r3xOriginalLabel !== undefined) {
       event.preventDefault()
       return
     }
 
-    const button = form.querySelector("button[type=submit]")
-    form.dataset.r3xSubmitting = "true"
     button.dataset.r3xOriginalLabel = button.innerHTML
     button.disabled = true
     button.textContent = "Starting…"
@@ -19,9 +18,11 @@
   window.addEventListener("pageshow", () => {
     document.querySelectorAll("form[data-r3x-run-now]").forEach((form) => {
       const button = form.querySelector("button[type=submit]")
-      if (button.dataset.r3xOriginalLabel) button.innerHTML = button.dataset.r3xOriginalLabel
+      if (button.dataset.r3xOriginalLabel === undefined) return
+
+      button.innerHTML = button.dataset.r3xOriginalLabel
+      delete button.dataset.r3xOriginalLabel
       button.disabled = false
-      delete form.dataset.r3xSubmitting
     })
   })
 
@@ -53,7 +54,7 @@
         window.location.replace(state.run_url)
         return
       }
-      if (state.status !== tracker.dataset.r3xRunStatus) {
+      if (state.status !== tracker.dataset.r3xRunStatus || state.resumptions?.toString() !== tracker.dataset.r3xResumptions) {
         window.location.reload()
         return
       }

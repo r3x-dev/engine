@@ -23,6 +23,10 @@ module R3x
         status.to_s.humanize
       end
 
+      def dashboard_tracking?(status)
+        %w[finished failed].exclude?(status)
+      end
+
       def dashboard_tone_for(value)
         TONE_BY_STATUS.fetch(value, "muted")
       end

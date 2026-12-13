@@ -81,8 +81,16 @@ module R3x
         end
 
         assert executed
-        assert_requested :head, %r{#{@ping_url}/start\?.*}, times: 1
-        assert_requested :head, %r{#{@ping_url}\?.*}, times: 1
+        assert_requested :head, "#{@ping_url}/start?rid=#{received_rid}", times: 1
+        assert_requested :head, "#{@ping_url}?rid=#{received_rid}", times: 1
+      end
+
+      test "a failed start never executes the block or reports an outcome" do
+        stub_request(:head, %r{#{@ping_url}/start\?.*}).to_return(status: 503)
+
+        assert_raises(HTTPX::HTTPError) { @client.run { flunk "work started" } }
+        assert_not_requested :head, %r{#{@ping_url}\?.*}
+        assert_not_requested :post, %r{#{@ping_url}/fail\?.*}
       end
 
       test "run sends fail ping when block raises error" do
@@ -98,6 +106,31 @@ module R3x
         assert_equal "Test error", error.message
         assert_requested :head, %r{#{@ping_url}/start\?.*}, times: 1
         assert_requested :post, %r{#{@ping_url}/fail\?.*}, times: 1
+      end
+
+      test "a rejected success ping propagates without reporting the completed work as failed" do
+        stub_request(:head, %r{#{@ping_url}/start\?.*}).to_return(status: 200)
+        stub_request(:head, %r{#{@ping_url}\?.*}).to_return(status: 503)
+        failure = stub_request(:post, %r{#{@ping_url}/fail\?.*}).to_return(status: 200)
+
+        assert_raises(HTTPX::HTTPError) { @client.run { :done } }
+        assert_not_requested failure
+      end
+
+      test "a rejected failure ping logs the reporting error and preserves the work error" do
+        stub_request(:head, %r{#{@ping_url}/start\?.*}).to_return(status: 200)
+        failure = stub_request(:post, %r{#{@ping_url}/fail\?.*}).with(body: "work failed").to_return(status: 503)
+        original = ArgumentError.new("work failed")
+
+        output = capture_logged_output do
+          raised = assert_raises(ArgumentError) { @client.run { raise original } }
+
+          assert_same original, raised
+        end
+
+        assert_requested failure, times: 1
+        assert_includes output, "Could not report job failure"
+        assert_includes output, "HTTPX::HTTPError"
       end
 
       test "run raises ArgumentError when no block given" do

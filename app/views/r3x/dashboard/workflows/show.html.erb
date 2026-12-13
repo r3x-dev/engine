@@ -143,7 +143,7 @@
           <tbody>
             <% @enqueue_requests.each do |request| %>
               <tr>
-                <td><code><%= request.id %></code></td>
+                <td><code><%= link_to request.id, workflow_run_request_path(workflow_key: @workflow.fetch(:workflow_key), id: request.id) %></code></td>
                 <td><%= dashboard_timestamp(request.created_at) %></td>
                 <td><%= request.status == "finished" ? "Admitted" : request.status.humanize %></td>
               </tr>

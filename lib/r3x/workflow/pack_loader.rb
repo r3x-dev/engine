@@ -10,7 +10,6 @@ module R3x
       DISABLE_PRAGMA_PREFIX = "# r3x:disable".freeze
       PRAGMA_SCAN_LINES = 20
       MUTEX = Mutex.new
-      LOADED = Concurrent::AtomicBoolean.new(false)
 
       def load!(rebuild_registry: false)
         paths = workflow_paths
@@ -19,7 +18,7 @@ module R3x
         validate_unique_enabled_workflow_classes!(entrypoints)
 
         MUTEX.synchronize do
-          return if LOADED.true? && !rebuild_registry
+          return if Registry.loaded? && !rebuild_registry
 
           loaded = []
 
@@ -46,7 +45,6 @@ module R3x
 
           R3x::Workflow::Registry.replace!(loaded)
           logger.info "Loaded #{loaded.size} workflow packs"
-          LOADED.make_true
         end
       end
 

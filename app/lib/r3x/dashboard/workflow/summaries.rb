@@ -50,7 +50,7 @@ module R3x
         private
 
         def build_summary(workflow_key)
-          recurring_tasks = recurring_tasks_by_workflow_key.fetch(workflow_key, [])
+          recurring_tasks = catalog.recurring_tasks_for(workflow_key)
           trigger_entries = trigger_entries_for(workflow_key:, recurring_tasks:)
           last_run = latest_run_for(workflow_key)
           last_run_summary = last_run && build_run_summary(last_run, workflow_key)
@@ -66,7 +66,7 @@ module R3x
           {
             class_name: manual_enqueue_options&.fetch(:class_name),
             health: health_for(last_run: last_run_summary),
-            last_seen_at: last_seen_at_for(last_run: last_run_summary),
+            last_seen_at: last_run_summary&.fetch(:recorded_at),
             last_run: last_run_summary,
             next_trigger_at: trigger_entries.filter_map { |entry| entry[:next_trigger_at] }.min,
             run_now_available: manual_enqueue_options.present?,
@@ -108,7 +108,7 @@ module R3x
           )
           return comparison unless comparison.zero?
 
-          comparison = compare_time(health_timestamp_for(left), health_timestamp_for(right), direction: "desc")
+          comparison = compare_time(left[:last_seen_at], right[:last_seen_at], direction: "desc")
           return comparison unless comparison.zero?
 
           compare_text(left[:title], right[:title], direction: "asc")
@@ -135,10 +135,6 @@ module R3x
 
         def health_rank(status)
           HEALTH_SORT_ORDER.index(status.to_s) || HEALTH_SORT_ORDER.length
-        end
-
-        def health_timestamp_for(workflow)
-          workflow.dig(:last_run, :recorded_at) || workflow[:last_seen_at]
         end
 
         def trigger_entries_for(workflow_key:, recurring_tasks:)
@@ -168,34 +164,10 @@ module R3x
         end
 
         def health_for(last_run:)
-          return failed_run_health(last_run) if last_run&.fetch(:status) == "failed"
-          return healthy_health if last_run.present?
+          return { status: "idle", label: "No runs yet", detail: nil } unless last_run
+          return { status: "failed", label: "Last run failed", detail: last_run.fetch(:error) } if last_run.fetch(:status) == "failed"
 
-          idle_health
-        end
-
-        def failed_run_health(last_run)
-          {
-            detail: last_run[:error],
-            label: "Last run failed",
-            status: "failed",
-          }
-        end
-
-        def healthy_health
-          {
-            detail: nil,
-            label: "Healthy",
-            status: "healthy",
-          }
-        end
-
-        def idle_health
-          {
-            detail: nil,
-            label: "No runs yet",
-            status: "idle",
-          }
+          { status: "healthy", label: "Healthy", detail: nil }
         end
 
         def next_trigger_at_for(recurring_task)
@@ -209,10 +181,6 @@ module R3x
           nil
         end
 
-        def recurring_tasks_by_workflow_key
-          @recurring_tasks_by_workflow_key ||= ::Dashboard::RecurringTask.workflow_tasks.to_a.group_by(&:workflow_key)
-        end
-
         def catalog
           @catalog ||= Workflow::Catalog.new
         end
@@ -221,10 +189,6 @@ module R3x
           return "scheduled" if recurring_task.present?
 
           "observed"
-        end
-
-        def last_seen_at_for(last_run:)
-          last_run&.fetch(:recorded_at)
         end
 
         def latest_queue_name(workflow_key)

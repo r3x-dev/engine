@@ -17,8 +17,8 @@ module R3x
       end
     end
 
-    test "load_from_vault raises RuntimeError when vault returns R3X_ prefixed key" do
-      with_env("R3X_VAULT_ADDR" => "https://vault.test", "R3X_VAULT_TOKEN" => "test-token", "GEMINI_API_KEY_TEST" => nil) do
+    test "load_from_vault rejects a reserved key before overwriting earlier environment variables" do
+      with_env("R3X_VAULT_ADDR" => "https://vault.test", "R3X_VAULT_TOKEN" => "test-token", "GEMINI_API_KEY_TEST" => "original") do
         stub_request(:get, "https://vault.test/v1/secret/data/test")
           .with(headers: { "X-Vault-Token" => "test-token" })
           .to_return(
@@ -40,6 +40,7 @@ module R3x
 
         assert_match(/starts with reserved prefix/, error.message)
         assert_match(/R3X_DISCORD_WEBHOOK_URL/, error.message)
+        assert_equal "original", Env.fetch!("GEMINI_API_KEY_TEST")
       end
     end
 
@@ -84,6 +85,11 @@ module R3x
             )
 
           assert_equal({ "GEMINI_API_KEY_TEST" => true }, Env.load_from_vault("secret/data/test"))
+          assert_equal "true", Env.fetch!("GEMINI_API_KEY_TEST")
+          Env.load_from_vault("secret/data/test")
+
+          assert_requested :post, "https://vault.test/v1/auth/kubernetes/login", times: 1
+          assert_requested :get, "https://vault.test/v1/secret/data/test", times: 2
         end
       end
     end
