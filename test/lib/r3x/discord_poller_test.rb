@@ -7,6 +7,10 @@ module R3x
     class MessageWorkflow < Workflow::Base
       self.queue_adapter = :solid_queue
       trigger :discord_message, key: :inbox, channel_id: "42", attachments: :images, run_per: :message
+
+      def run
+        ctx.trigger.payload
+      end
     end
 
     class ImageWorkflow < Workflow::Base
@@ -18,12 +22,25 @@ module R3x
         throw :abort if id == "99"
         raise ActiveRecord::Rollback if id == "98"
       end
+
+      around_enqueue do |job, enqueue|
+        id = job.arguments.last.fetch(:trigger_payload).fetch("attachments").first.fetch("id")
+        ActiveRecord::Base.transaction(requires_new: true) do
+          enqueue.call
+          raise ActiveRecord::Rollback if id == "97"
+        end
+      end
     end
 
     class DiscardWorkflow < Workflow::Base
       self.queue_adapter = :solid_queue
       trigger :discord_message, key: :inbox, channel_id: "42", attachments: :images, run_per: :attachment
       limits_concurrency to: 1, key: "one", on_conflict: :discard
+    end
+
+    class SerialWorkflow < MessageWorkflow
+      trigger :discord_message, key: :inbox, channel_id: "42", attachments: :images, run_per: :attachment
+      limits_concurrency to: 1, key: "one", on_conflict: :block
     end
 
     CHANNEL_URL = "https://discord.com/api/v10/channels/42/messages"
@@ -60,7 +77,7 @@ module R3x
       assert_equal %w[203 203], TriggerCursor.order(:message_id).pluck(:message_id)
     end
 
-    { "aborts" => "99", "rolls back" => "98" }.each do |action, last_id|
+    { "aborts" => "99", "rolls back" => "98", "rolls back a savepoint" => "97" }.each do |action, last_id|
       test "propagates the failure and rolls back earlier attachments when the third enqueue #{action}" do
         stub_page({ limit: 1 }, [])
         assert_no_difference("SolidQueue::Job.count") { DiscordPoller.from_registry.poll }
@@ -76,6 +93,98 @@ module R3x
       end
     end
 
+    test "keeps the Discord payload out of SQL, enqueue and execution logs while retaining job correlation" do
+      Workflow::Registry.stubs(:all).returns([MessageWorkflow])
+      poller = DiscordPoller.from_registry
+      stub_page({ limit: 1 }, [])
+      poller.poll
+      images = [{ "id" => "123456789012345678", "content_type" => "image/png" }]
+      message = discord_message(100, attachments: images).merge("content" => "Private poster caption")
+      stub_page({ limit: 100, after: "0" }, [message])
+
+      enqueue_log = capture_logged_output { poller.poll }
+      job = SolidQueue::Job.find_by!(class_name: MessageWorkflow.name)
+      perform_log = capture_logged_output do
+        payload = ActiveJob::Base.execute(job.arguments)
+
+        assert_equal message.fetch("content"), payload.fetch("content")
+      end
+
+      retry_log = capture_logged_output do
+        SolidQueue::Job.with_connection do |db|
+          db.unprepared_statement { ActiveJob::Base.deserialize(job.arguments).retry_job(wait: 1.minute) }
+        end
+      end
+
+      assert_match(/UPDATE .*trigger_cursors/, enqueue_log)
+      assert_equal 2, SolidQueue::Job.where(active_job_id: job.active_job_id).count
+      [enqueue_log, perform_log, retry_log].each do |log|
+        assert_includes log, job.active_job_id
+        assert_not_includes log, message.fetch("content")
+        assert_not_includes log, images.first.fetch("id")
+      end
+    end
+
+    test "keeps the payload private when a worker releases a blocked attachment" do
+      Workflow::Registry.stubs(:all).returns([SerialWorkflow])
+      poller = DiscordPoller.from_registry
+      stub_page({ limit: 1 }, [])
+      poller.poll
+      images = %w[20 123456789012345678].map { |id| { "id" => id, "content_type" => "image/png" } }
+      message = discord_message(100, attachments: images).merge("content" => "Private poster caption")
+      stub_page({ limit: 100, after: "0" }, [message])
+      poller.poll
+
+      jobs = SolidQueue::Job.where(class_name: SerialWorkflow.name).order(:id)
+
+      assert_equal %i[ready blocked], jobs.map(&:status)
+      worker = SolidQueue::Process.create!(kind: "Worker", name: "test", pid: Process.pid, hostname: "test", last_heartbeat_at: Time.current)
+      log = capture_logged_output { SolidQueue::ReadyExecution.claim(["*"], 1, worker.id).sole.perform }
+
+      assert_equal %i[finished ready], jobs.reload.map(&:status)
+      assert_includes log, jobs.first.active_job_id
+      assert_not_includes log, message.fetch("content")
+      assert_not_includes log, images.last.fetch("id")
+    end
+
+    {
+      "numeric author ID"  => { "author" => { "id" => 1 } },
+      "null author ID"     => { "author" => { "id" => nil } },
+      "null content"       => { "content" => nil },
+      "ambiguous image ID" => { "attachments" => %w[image/png video/mp4].map { |type| { "id" => "20", "content_type" => type } } },
+    }.each do |description, fields|
+      test "#{description} cannot be enqueued or advance the cursor" do
+        poller = DiscordPoller.from_registry
+        stub_page({ limit: 1 }, [discord_message(10)])
+        poller.poll
+        message = discord_message(11, attachments: [{ "id" => "20", "content_type" => "image/png" }])
+        stub_page({ limit: 100, after: "10" }, [message.merge(fields)])
+
+        assert_raises(ArgumentError) { poller.poll }
+        assert_equal %w[10 10], TriggerCursor.pluck(:message_id)
+        assert_empty SolidQueue::Job.all
+      end
+    end
+
+    test "rejects a head from another channel before seeding any subscription" do
+      stub_page({ limit: 1 }, [discord_message(400).merge("channel_id" => "43")])
+
+      assert_raises(ArgumentError) { DiscordPoller.from_registry.poll }
+      assert_empty TriggerCursor.all
+    end
+
+    test "rejects the whole page before advancing past a message from another channel" do
+      poller = DiscordPoller.from_registry
+      stub_page({ limit: 1 }, [discord_message(10)])
+      poller.poll
+      images = [{ "id" => "20", "content_type" => "image/png" }]
+      stub_page({ limit: 100, after: "10" }, [discord_message(400).merge("channel_id" => "43"), discord_message(11, attachments: images)])
+
+      assert_raises(ArgumentError) { poller.poll }
+      assert_equal %w[10 10], TriggerCursor.pluck(:message_id)
+      assert_empty SolidQueue::Job.all
+    end
+
     test "a concurrency discard rolls back the entire message" do
       Workflow::Registry.stubs(:all).returns([DiscardWorkflow])
       stub_page({ limit: 1 }, [])
@@ -89,6 +198,19 @@ module R3x
       assert_equal "0", TriggerCursor.find_by!(workflow_key: DiscardWorkflow.workflow_key).message_id
     end
 
+    test "unreadable HTTP responses defer the poll without logging response data" do
+      poller = DiscordPoller.from_registry
+      [Zlib::BufError, Zlib::DataError, Zlib::NeedDict, HTTPX::Parser::Error].each do |type|
+        stub_request(:get, CHANNEL_URL).with(query: { limit: 1 }).to_raise(type.new("private response"))
+
+        log = capture_logged_output { poller.poll }
+
+        assert_includes log, type.name
+        assert_not_includes log, "private response"
+        assert_empty TriggerCursor.all
+      end
+    end
+
     test "a transient Discord outage leaves the cursor for the next poll" do
       poller = DiscordPoller.from_registry
       stub_request(:get, CHANNEL_URL).with(query: { limit: 1 }).to_return(status: 503)
@@ -98,7 +220,7 @@ module R3x
 
       [
         EOFError.new("descriptor closed"), Errno::EPIPE.new,
-        HTTPX::TotalRequestTimeoutError.new(nil, nil, 10),
+        Timeout::Error.new("Discord request timed out"),
         HTTPX::Connection::HTTP2::GoawayError.new(:no_error, 1),
         HTTPX::TLSError.new("unexpected eof while reading")
       ].each do |error|

@@ -5,11 +5,12 @@ failure_pipe = nil
 report_puma_failure = -> { Rails.application.config.x.discord_polling.failure_writer&.write("!") }
 
 SolidQueue::Supervisor.before_boot do
+  next if stopped?
   next unless configuration.configured_processes.any? { |process| process.kind == :scheduler }
 
   poller = R3x::DiscordPoller.from_registry
   failure_pipe = IO.pipe if poller && standalone?
-rescue StandardError => error
+rescue StandardError, ScriptError => error
   reported_to_puma = report_puma_failure.call
   raise if standalone? || !reported_to_puma
 
@@ -27,7 +28,7 @@ SolidQueue::Scheduler.after_boot do |scheduler|
   executor = Concurrent::SingleThreadExecutor.new
   timer = Concurrent::TimerTask.new(executor:, run_now: true, execution_interval: 60, interval_type: :fixed_rate) do |task|
     Rails.application.executor.wrap { active_poller.poll }
-  rescue StandardError => error
+  rescue StandardError, ScriptError => error
     task.shutdown
     Rails.logger.fatal(error.full_message)
     report_puma_failure.call

@@ -18,6 +18,15 @@ module R3x
         assert_equal images.map { |image| base_payload.merge("attachments" => [image]) }, payloads(:attachment, message)
       end
 
+      test "rejects invalid and repeated original image IDs in either grouping" do
+        message = discord_message
+        [nil, 402, "", "0", "402x", "400", "401"].each do |id|
+          message["attachments"][2]["id"] = id
+          assert_raises(ArgumentError) { payloads(:message, message) }
+          assert_raises(ArgumentError) { payloads(:attachment, message) }
+        end
+      end
+
       test "ignores images from other channels, unauthorized senders, bots, and webhooks" do
         message = discord_message
 
@@ -33,6 +42,15 @@ module R3x
         message["attachments"] = [video]
 
         assert_empty payloads(:message, message)
+      end
+
+      test "requires a single image filter and a single grouping at declaration" do
+        workflow = Class.new(R3x::Workflow::Base)
+        options = { key: :posters, channel_id: "100", attachments: :images, run_per: :message }
+
+        [{ run_per: [] }, { run_per: [:message] }, { attachments: [] }, { attachments: [:images] }].each do |invalid|
+          assert_raises(ConfigurationError) { workflow.trigger(:discord_message, **options.merge(invalid)) }
+        end
       end
 
       test "requires a stable key, channel ID, image filter and supported grouping" do

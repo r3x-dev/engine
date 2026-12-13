@@ -17,7 +17,7 @@ module R3x
     def initialize(subscriptions)
       @subscriptions_by_channel = subscriptions.group_by { |_, trigger| trigger.channel_id }
       author_ids = R3x::Env.fetch!("R3X_DISCORD_ALLOWED_AUTHOR_IDS").split(",", -1).map(&:strip)
-      unless author_ids.all? { |id| Client::Discord::Messages::SNOWFLAKE.match?(id) }
+      unless author_ids.all? { |id| Client::Discord::Messages.snowflake?(id) }
         raise ConfigurationError, "R3X_DISCORD_ALLOWED_AUTHOR_IDS must contain comma-separated Discord user IDs"
       end
 
@@ -83,9 +83,14 @@ module R3x
       return true if message_id.to_i <= subscription.message_id.to_i
 
       advanced = subscription.cursor.advance(from: subscription.message_id, to: message_id) do
-        subscription.trigger.payloads(message, allowed_author_ids: @allowed_author_ids).each do |payload|
+        queued = subscription.trigger.payloads(message, allowed_author_ids: @allowed_author_ids).map do |payload|
           enqueue!(subscription.workflow_class, subscription.trigger.unique_key, payload)
         end
+        # A callback can roll back a savepoint after Active Job reports success.
+        next if queued.empty?
+
+        persisted = SolidQueue::Job.uncached { SolidQueue::Job.where(%i[id active_job_id] => queued).count }
+        raise ActiveJob::EnqueueError, "Discord enqueue rolled back for message #{message_id}" unless persisted == queued.size
       end
       subscription.message_id = message_id if advanced
       advanced
@@ -93,7 +98,7 @@ module R3x
 
     def enqueue!(workflow_class, trigger_key, payload)
       job = workflow_class.new(trigger_key, trigger_payload: payload)
-      return if job.enqueue && job.provider_job_id.present?
+      return [job.provider_job_id, job.job_id] if job.enqueue && job.provider_job_id.present?
 
       raise job.enqueue_error || ActiveJob::EnqueueError.new("Discord workflow enqueue was aborted or discarded")
     end

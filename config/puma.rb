@@ -51,8 +51,40 @@ if solid_queue_in_puma
   # In fork mode the plugin stops Puma with SIGINT regardless of the supervisor's exit status.
   # Check for a reported Discord failure after the plugin has finished shutting down.
   failure_reader, failure_writer = IO.pipe
-  Rails.application.config.x.discord_polling.failure_writer = failure_writer
+  polling_failed = -> { IO.select([failure_reader], nil, nil, 0) }
   puma_pid = Process.pid
+  starting_queue = false
+  after_booted do
+    # A phased restart fires after_booted again in this master. Puma catches
+    # Interrupt here and drains the cluster before the plugin can start new jobs.
+    raise Interrupt if polling_failed.call
+
+    starting_queue = true
+    polling = Rails.application.config.x.discord_polling
+    next if polling.failure_writer
+
+    polling.failure_writer = failure_writer
+
+    # The async plugin also starts a supervisor between phases or just before
+    # exec. Only the one started by after_booted should launch children.
+    if mode == "async"
+      SolidQueue::Supervisor.before_boot(prepend: true) do
+        stop unless starting_queue
+        starting_queue = false
+      end
+      # The replacement worker shares the old worker's adapter after a phased restart.
+      SolidQueue::Worker.before_boot { ActiveJob::QueueAdapters::SolidQueueAdapter.stopping = false }
+    end
+
+    # Register after Solid Queue's stop hook. A pending SIGTERM would override exit(1) in at_exit.
+    after_stopped do
+      raise_exception_on_sigterm false if polling_failed.call
+    end
+  end
+  # A hot restart skips both after_stopped and at_exit on successful exec.
+  before_restart do
+    exit(1) if polling_failed.call
+  end
   at_exit do
     exit(1) if Process.pid == puma_pid && failure_reader.read_nonblock(1, exception: false) == "!"
   end

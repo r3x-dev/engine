@@ -4,6 +4,11 @@ require "test_helper"
 require_relative "../../../fixtures/workflows/admission_workflow/workflow"
 
 class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
+  class InboxWorkflow < R3x::Workflow::Base
+    self.queue_adapter = :solid_queue
+    trigger :discord_message, key: :inbox, channel_id: "42", attachments: :images, run_per: :message
+  end
+
   setup do
     TestDbCleanup.clear_runtime_tables!
     SolidQueue::Semaphore.delete_all
@@ -41,6 +46,21 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
 
     assert_equal workflow_job_ids.first, continuation.active_job_id
     assert_equal workflow_job_ids.first, requests.first.reload.workflow_job_id
+  end
+
+  test "dashboard admission keeps Discord inputs out of the web and worker logs" do
+    payload = { "content" => "Private poster caption", "attachments" => [{ "id" => "123456789012345678" }] }
+    arguments = ["discord_message:inbox", { trigger_payload: payload }]
+    request = nil
+    web_log = capture_logged_output { request = enqueue_request(arguments, class_name: InboxWorkflow.name) }
+    worker_log = capture_logged_output { perform_next }
+
+    assert_equal arguments, request.reload.workflow_run.workflow_arguments
+    assert_includes worker_log, request.active_job_id
+    [web_log, worker_log].each do |log|
+      assert_not_includes log, payload.fetch("content")
+      assert_not_includes log, payload.fetch("attachments").first.fetch("id")
+    end
   end
 
   test "dashboard requests use the real class key and group and release blocked work after continuation" do

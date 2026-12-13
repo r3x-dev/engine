@@ -19,6 +19,10 @@ module R3x
         false
       end
 
+      def sensitive_payload?
+        false
+      end
+
       def manual?
         false
       end

@@ -6,6 +6,9 @@ module R3x
     # Workers enqueue the real workflow class to apply its callbacks and concurrency
     # limits; a placeholder class with the same name would bypass those settings.
     class EnqueueJob < ApplicationJob
+      # Admission requests carry the original workflow arguments, including private trigger inputs.
+      self.log_arguments = false
+
       def perform(class_name, arguments, workflow_job_id:, queue_name:, priority:)
         workflow_class = class_name.constantize
         unless workflow_class < R3x::Workflow::Base
