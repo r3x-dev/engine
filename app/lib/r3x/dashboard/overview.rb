@@ -36,8 +36,8 @@ module R3x
 
       def needs_attention
         @needs_attention ||= workflows
-          .select { |w| w.dig(:health, :status) == "failed" }
-          .sort_by { |w| w.dig(:last_run, :recorded_at) || Time.zone.at(0) }
+          .select { |w| w.dig(:outcome, :status) == "failed" }
+          .sort_by { |w| w.dig(:outcome, :recorded_at) }
           .reverse
       end
 

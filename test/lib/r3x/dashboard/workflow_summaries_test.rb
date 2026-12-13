@@ -29,7 +29,7 @@ module R3x
 
         summary = Workflow::Summaries.new.find!("test_workflow")
 
-        assert_equal "Healthy", summary[:health][:label]
+        assert_equal "finished", summary.dig(:outcome, :status)
         assert_predicate summary[:next_trigger_at], :present?
         assert summary[:run_now_available]
         assert_equal 1, summary[:trigger_entries].size
@@ -147,7 +147,7 @@ module R3x
 
         assert_equal "failed", summary.dig(:last_run, :status)
         assert_equal long_running_job.id, summary.dig(:last_run, :job_id)
-        assert_equal "Last run failed", summary.dig(:health, :label)
+        assert_equal long_running_job.id, summary.dig(:outcome, :job_id)
       end
 
       test "a previous execution finishing after a newer failure does not hide that failure" do
@@ -169,21 +169,41 @@ module R3x
         assert_equal failed.id, overview.needs_attention.sole.dig(:last_run, :job_id)
       end
 
-      test "health follows the latest run from idle through failure to a fresh attempt" do
-        create_dashboard_workflow(workflow_key: "test_workflow", trigger_key: "schedule:daily")
-        health = -> { Workflow::Summaries.new.find!("test_workflow").fetch(:health) }
+      test "only a completed run changes the last outcome" do
+        current = -> { Workflow::Summaries.new.find!("test_workflow").fetch(:outcome) }
+        first = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 2.minutes.ago)
 
-        assert_equal({ status: "idle", label: "No runs yet", detail: nil }, health.call)
+        assert_nil current.call
 
+        first.update!(finished_at: 1.minute.ago, error: "broken")
+        fresh = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "other")
+
+        assert_equal first.id, current.call.fetch(:job_id)
+        fresh.update!(performed_at: Time.current)
+
+        assert_equal "failed", current.call.fetch(:status)
+        fresh.update!(finished_at: Time.current)
+
+        assert_equal "finished", current.call.fetch(:status)
+        assert_empty Overview.new.needs_attention
+      end
+
+      test "cleaning up a success never brings an expired failure back to the overview" do
+        GoodJob.configuration.stubs(:cleanup_preserved_jobs_before_seconds_ago).returns(1.day.to_i)
+        failure = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 2.days.ago, finished_at: 25.hours.ago, error: "broken",
+        )
         DashboardJobRows.create_job!(
-          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 2.minutes.ago, finished_at: 1.minute.ago, error: "broken",
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 24.hours.ago, finished_at: 23.hours.ago,
         )
 
-        assert_equal({ status: "failed", label: "Last run failed", detail: "broken" }, health.call)
+        assert_equal "finished", Workflow::Summaries.new.find!("test_workflow").dig(:outcome, :status)
+        travel 2.hours
+        GoodJob.cleanup_preserved_jobs
 
-        DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [])
-
-        assert_equal({ status: "healthy", label: "Healthy", detail: nil }, health.call)
+        assert_equal [failure.id], ::Dashboard::Run.pluck(:id)
+        assert_nil Workflow::Summaries.new.find!("test_workflow").fetch(:outcome)
+        assert_empty Overview.new.needs_attention
       end
 
       test "last run summary orders sleeping runs by their latest queue activity" do
@@ -254,11 +274,13 @@ module R3x
         Workflow::Runs.stubs(:new).raises("per-workflow run lookup")
 
         summaries = ActiveRecord::Base.uncached do
-          assert_queries_match(/FROM "r3x_recurring_tasks"/, count: 1) { Workflow::Summaries.new.all }
+          assert_queries_match(/SELECT DISTINCT ON \(job_class\)/, count: 2) do
+            assert_queries_match(/FROM "r3x_recurring_tasks"/, count: 1) { Workflow::Summaries.new.all }
+          end
         end
 
         assert_equal %w[second_workflow first_workflow], summaries.map { |summary| summary[:workflow_key] }
-        assert_equal "Last run failed", summaries.first.dig(:health, :label)
+        assert_equal "failed", summaries.first.dig(:outcome, :status)
       end
 
       private

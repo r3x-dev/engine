@@ -181,8 +181,15 @@ generation, SQL queries, and log reads. Existing project instructions and valida
 The default web surface is server-rendered and intentionally small:
 
 - `/` shows the workflow overview and recent runtime state
-- `/workflows` shows workflow health reconstructed from persisted queue data
+- `/workflows` shows each workflow’s latest activity and last completed result
 - `/workflow-runs` shows recent runs inside the GoodJob retention window
+
+**Needs attention** lists workflows whose last completed run failed. A queued
+or running replacement appears under **Latest activity**. Its result counts
+once it finishes. Results use the same time window for failures and successes,
+based on GoodJob’s configured cleanup age for successful jobs. Older failures
+remain in history without becoming active alerts when successful runs expire.
+**No result** means no completed run was found in that window.
 
 Web builds the catalog from observed workflow runs and a copy of the schedules
 written at scheduler startup. Cron runs from the loaded workflow packs. If

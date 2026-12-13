@@ -8,7 +8,7 @@ module R3x
       class Summaries
         DEFAULT_SORT = "health".freeze
         DEFAULT_DIRECTIONS = { "workflow" => "asc", "health" => "asc", "next_trigger" => "asc", "last_run" => "desc" }.freeze
-        HEALTH_SORT_ORDER = %w[failed healthy idle].freeze
+        HEALTH_SORT_ORDER = ["failed", "finished", nil].freeze
 
         attr_reader :direction, :sort
 
@@ -53,7 +53,7 @@ module R3x
           recurring_tasks = catalog.recurring_tasks_for(workflow_key)
           trigger_entries = trigger_entries_for(workflow_key:, recurring_tasks:)
           last_run = latest_run_for(workflow_key)
-          last_run_summary = last_run && build_run_summary(last_run, workflow_key)
+          outcome = latest_outcomes[workflow_key.to_s]
           preferred_recurring_task = recurring_tasks.find { |task| task.direct_workflow_class_name.present? } ||
             recurring_tasks.first
           manual_enqueue_options = ::Dashboard::Run.manual_enqueue_options_for(
@@ -65,9 +65,8 @@ module R3x
 
           {
             class_name: manual_enqueue_options&.fetch(:class_name),
-            health: health_for(last_run: last_run_summary),
-            last_seen_at: last_run_summary&.fetch(:recorded_at),
-            last_run: last_run_summary,
+            last_run: last_run && Workflow::LogicalRun.new(job: last_run, workflow_key:).summary,
+            outcome: outcome && Workflow::LogicalRun.new(job: outcome, workflow_key:).summary(include_error_details: true),
             next_trigger_at: trigger_entries.filter_map { |entry| entry[:next_trigger_at] }.min,
             run_now_available: manual_enqueue_options.present?,
             title: workflow_key.titleize,
@@ -75,10 +74,6 @@ module R3x
             trigger_entries:,
             workflow_key:,
           }
-        end
-
-        def build_run_summary(run, workflow_key)
-          Workflow::LogicalRun.new(job: run, workflow_key:).summary(include_error_details: true)
         end
 
         def compare_workflows(left, right)
@@ -102,13 +97,13 @@ module R3x
 
         def compare_health(left, right)
           comparison = compare_numbers(
-            health_rank(left.dig(:health, :status)),
-            health_rank(right.dig(:health, :status)),
+            health_rank(left.dig(:outcome, :status)),
+            health_rank(right.dig(:outcome, :status)),
             direction:,
           )
           return comparison unless comparison.zero?
 
-          comparison = compare_time(left[:last_seen_at], right[:last_seen_at], direction: "desc")
+          comparison = compare_time(left.dig(:outcome, :recorded_at), right.dig(:outcome, :recorded_at), direction: "desc")
           return comparison unless comparison.zero?
 
           compare_text(left[:title], right[:title], direction: "asc")
@@ -134,7 +129,7 @@ module R3x
         end
 
         def health_rank(status)
-          HEALTH_SORT_ORDER.index(status.to_s) || HEALTH_SORT_ORDER.length
+          HEALTH_SORT_ORDER.index(status) || HEALTH_SORT_ORDER.length
         end
 
         def trigger_entries_for(workflow_key:, recurring_tasks:)
@@ -163,13 +158,6 @@ module R3x
           }
         end
 
-        def health_for(last_run:)
-          return { status: "idle", label: "No runs yet", detail: nil } unless last_run
-          return { status: "failed", label: "Last run failed", detail: last_run.fetch(:error) } if last_run.fetch(:status) == "failed"
-
-          { status: "healthy", label: "Healthy", detail: nil }
-        end
-
         def next_trigger_at_for(recurring_task)
           return if recurring_task.blank?
 
@@ -196,21 +184,22 @@ module R3x
         end
 
         def latest_run_for(workflow_key)
-          latest_runs_by_workflow_key[workflow_key.to_s]
+          @latest_runs ||= latest_by_workflow(::Dashboard::Run.latest_activity_candidates(class_names: catalog.class_names_to_keys.keys))
+          @latest_runs[workflow_key.to_s]
         end
 
-        def latest_runs_by_workflow_key
-          @latest_runs_by_workflow_key ||= latest_visible_runs.each_with_object({}) do |run, latest_runs|
+        def latest_outcomes
+          @latest_outcomes ||= latest_by_workflow(::Dashboard::Run.latest_outcome_candidates(class_names: catalog.class_names_to_keys.keys))
+        end
+
+        def latest_by_workflow(runs)
+          runs.each_with_object({}) do |run, latest_runs|
             workflow_key = catalog.class_names_to_keys[run.class_name]
             next if workflow_key.blank?
 
             latest_run = latest_runs[workflow_key]
             latest_runs[workflow_key] = run if latest_run.blank? || compare_latest_runs(run, latest_run).positive?
           end
-        end
-
-        def latest_visible_runs
-          ::Dashboard::Run.latest_activity_candidates(class_names: catalog.class_names_to_keys.keys)
         end
 
         def compare_latest_runs(left, right)

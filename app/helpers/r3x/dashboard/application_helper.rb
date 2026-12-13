@@ -7,16 +7,14 @@ module R3x
         "blocked"   => "warn",
         "failed"    => "danger",
         "finished"  => "ok",
-        "healthy"   => "ok",
-        "idle"      => "muted",
         "queued"    => "info",
         "running"   => "info",
         "scheduled" => "info",
         "sleeping"  => "info",
       }.freeze
 
-      def dashboard_health_label(health)
-        health.fetch(:label)
+      def dashboard_outcome_window
+        distance_of_time_in_words(::Dashboard::Run.outcome_window)
       end
 
       def dashboard_status_label(status)
@@ -47,12 +45,13 @@ module R3x
         )
       end
 
-      def dashboard_health_pill(health)
-        dashboard_pill(
-          dashboard_health_label(health),
-          dashboard_tone_for(health[:status]),
-          title: health[:detail].present? ? dashboard_error_summary(health[:detail]) : nil,
-        )
+      def dashboard_run_link(run)
+        link_to workflow_run_path(run.fetch(:job_id)) do
+          safe_join([
+            dashboard_status_pill(run.fetch(:status), error: run[:error]),
+            tag.div(dashboard_timestamp(run.fetch(:recorded_at)), class: "meta"),
+          ])
+        end
       end
 
       def dashboard_optional_timestamp(time, fallback:)

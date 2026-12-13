@@ -3,7 +3,7 @@
 <section class="page-header">
   <div>
     <h2>Workflows</h2>
-    <p>Current workflows reconstructed from persisted runtime state, ordered for fast health checks.</p>
+    <p>Results cover completed runs from the past <%= dashboard_outcome_window %>.</p>
   </div>
 </section>
 
@@ -18,13 +18,13 @@
             <%= dashboard_workflow_sort_link("Workflow", "workflow", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th aria-sort="<%= dashboard_workflow_sort_aria("health", active_sort: @sort, active_direction: @direction) %>">
-            <%= dashboard_workflow_sort_link("Health", "health", active_sort: @sort, active_direction: @direction) %>
+            <%= dashboard_workflow_sort_link("Last result", "health", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th aria-sort="<%= dashboard_workflow_sort_aria("next_trigger", active_sort: @sort, active_direction: @direction) %>">
             <%= dashboard_workflow_sort_link("Next trigger", "next_trigger", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th aria-sort="<%= dashboard_workflow_sort_aria("last_run", active_sort: @sort, active_direction: @direction) %>">
-            <%= dashboard_workflow_sort_link("Last run", "last_run", active_sort: @sort, active_direction: @direction) %>
+            <%= dashboard_workflow_sort_link("Latest activity", "last_run", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th>Action</th>
         </tr>
@@ -41,21 +41,13 @@
             </td>
 
             <td>
-              <%= dashboard_health_pill(workflow[:health]) %>
+              <%= workflow[:outcome] ? dashboard_run_link(workflow[:outcome]) : "No result" %>
             </td>
 
             <td><%= dashboard_optional_timestamp(workflow[:next_trigger_at], fallback: "Manual only") %></td>
 
             <td>
-              <% if workflow[:last_run].present? %>
-                <% last_run = workflow[:last_run] %>
-                <%= link_to workflow_run_path(last_run[:job_id]) do %>
-                  <%= dashboard_status_pill(last_run[:status], error: last_run[:error]) %>
-                  <div class="meta"><%= dashboard_timestamp(last_run[:recorded_at]) %></div>
-                <% end %>
-              <% else %>
-                <span class="muted">No runs yet</span>
-              <% end %>
+              <%= workflow[:last_run] ? dashboard_run_link(workflow[:last_run]) : "No runs yet" %>
             </td>
 
             <td>

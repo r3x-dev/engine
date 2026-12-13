@@ -30,20 +30,13 @@
 <section class="panel">
   <div class="stats">
     <div class="stat">
-      <span class="label">Last run</span>
-      <% if @workflow[:last_run].present? %>
-        <strong>
-          <%= dashboard_status_pill(@workflow[:last_run][:status], error: @workflow[:last_run][:error]) %>
-        </strong>
-        <span class="meta"><%= dashboard_timestamp(@workflow[:last_run][:recorded_at]) %></span>
-      <% else %>
-        <strong>No runs yet</strong>
-      <% end %>
+      <span class="label">Latest activity</span>
+      <%= @workflow[:last_run] ? dashboard_run_link(@workflow[:last_run]) : "No runs yet" %>
     </div>
 
     <div class="stat">
-      <span class="label">Last seen</span>
-      <strong><%= dashboard_optional_timestamp(@workflow[:last_seen_at], fallback: "Never") %></strong>
+      <span class="label">Last result · <%= dashboard_outcome_window %></span>
+      <%= @workflow[:outcome] ? dashboard_run_link(@workflow[:outcome]) : "No result" %>
     </div>
 
     <div class="stat">

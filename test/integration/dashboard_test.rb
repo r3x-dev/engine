@@ -218,6 +218,29 @@ class DashboardTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a running recovery keeps the failed result visible without offering another rerun" do
+    @job.update!(error: "could not deliver")
+    recovery = DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], performed_at: Time.current,
+    )
+
+    get "/"
+
+    assert_select "#needs-attention" do
+      assert_select "a[href=?]", "/workflow-runs/#{@job.id}", text: "Latest failure"
+      assert_select "a[href=?]", "/workflow-runs/#{recovery.id}", text: /Running/
+      assert_select ".overview-error-message", text: "could not deliver"
+      assert_select ".rerun-action", count: 0
+    end
+
+    ["/workflows", "/workflows/test_workflow"].each do |path|
+      get path
+
+      assert_select "a[href=?]", "/workflow-runs/#{@job.id}", text: /Failed/
+      assert_select "a[href=?]", "/workflow-runs/#{recovery.id}", text: /Running/
+    end
+  end
+
   test "root overview shows a GoodJob failure and its execution backtrace" do
     failed_job = DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -273,8 +296,8 @@ class DashboardTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_includes response.body, "Overview"
       assert_includes response.body, "View all runs"
-      assert_includes response.body, "Last run"
-      assert_includes response.body, "Last seen"
+      assert_includes response.body, "Latest activity"
+      assert_includes response.body, "Last result"
       assert_includes response.body, "Triggers"
       assert_includes response.body, @trigger
       assert_includes response.body, "Run now"

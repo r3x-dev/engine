@@ -81,9 +81,20 @@ module Dashboard
 
         # GoodJob keeps all attempts for an Active Job ID on one job row.
         dashboard_visible(visible_class_names)
-          .select("DISTINCT ON (job_class) good_jobs.*", failure_backtrace_sql)
+          .select("DISTINCT ON (job_class) good_jobs.*")
           .order(:job_class, Arel.sql("#{recorded_at_sql} DESC"), id: :desc)
           .includes(:waiting_claim)
+      end
+
+      def outcome_window
+        GoodJob.configuration.cleanup_preserved_jobs_before_seconds_ago.seconds
+      end
+
+      def latest_outcome_candidates(class_names:)
+        now = Time.current
+        dashboard_visible(class_names).where(finished_at: outcome_window.ago(now)..now)
+          .select("DISTINCT ON (job_class) good_jobs.*", failure_backtrace_sql)
+          .order(:job_class, finished_at: :desc, id: :desc)
       end
 
       def active_during(time_range)
