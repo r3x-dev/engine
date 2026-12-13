@@ -75,6 +75,7 @@ end
 group :test do
   gem "webmock"
   gem "mocha"
+  gem "pbt", "~> 1.1", require: false
 end
 
 gem "retryable", "~> 3.0"
