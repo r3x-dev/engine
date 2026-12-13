@@ -27,6 +27,7 @@ module ActiveSupport
       io = StringIO.new
       original_logger = Rails.logger
       original_active_job_logger = ActiveJob::Base.logger
+      original_active_record_logger = ActiveRecord::Base.logger
       test_logger = ActiveSupport::TaggedLogging.new(
         ActiveSupport::Logger.new(io).tap do |logger|
           logger.formatter = R3x::Log::JsonFormatter.new
@@ -35,11 +36,13 @@ module ActiveSupport
 
       Rails.logger = test_logger
       ActiveJob::Base.logger = test_logger
+      ActiveRecord::Base.logger = test_logger
       yield
       io.string
     ensure
       Rails.logger = original_logger
       ActiveJob::Base.logger = original_active_job_logger
+      ActiveRecord::Base.logger = original_active_record_logger
     end
   end
 end

@@ -21,6 +21,8 @@ module R3x
           trigger_instance = Triggers.resolve(type).new(**)
           trigger_instance.validate!(message_prefix: "Invalid trigger :#{type} for #{name}")
           _triggers.add(trigger_instance)
+          self.log_arguments = false if trigger_instance.sensitive_payload?
+          trigger_instance
         end
 
         def condition(predicate, reason:)
