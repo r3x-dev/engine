@@ -88,7 +88,8 @@ module Dashboard
 
       def active_during(time_range)
         attempts = GoodJob::Execution.where(created_at: time_range).or(GoodJob::Execution.where(finished_at: time_range))
-        where(Arel.sql(recorded_at_sql).between(time_range)).or(where(id: attempts.select(:active_job_id)))
+        wakeups = for_status("sleeping").where(scheduled_at: time_range)
+        where(Arel.sql(recorded_at_sql).between(time_range)).or(wakeups).or(where(id: attempts.select(:active_job_id)))
       end
 
       def normalize_arguments(argument)
@@ -128,10 +129,7 @@ module Dashboard
             WHEN good_jobs.finished_at IS NOT NULL THEN good_jobs.finished_at
             WHEN good_jobs.performed_at IS NOT NULL THEN good_jobs.performed_at
             WHEN #{waiting_claim_sql} THEN good_jobs.updated_at
-            WHEN #{continuation_pending_sql} THEN GREATEST(
-              good_jobs.updated_at,
-              CASE WHEN good_jobs.scheduled_at <= #{connection.quote(Time.current)} THEN good_jobs.scheduled_at END
-            )
+            WHEN #{continuation_pending_sql} THEN good_jobs.updated_at
             ELSE GREATEST(good_jobs.scheduled_at, good_jobs.created_at)
           END
         SQL
@@ -203,12 +201,7 @@ module Dashboard
     def recorded_at
       return finished_at if finished_at
       return performed_at if performed_at
-      return updated_at if waiting_claim
-      if continuation_pending?
-        return updated_at unless scheduled_at && scheduled_at <= Time.current
-
-        return [updated_at, scheduled_at].max
-      end
+      return updated_at if waiting_claim || continuation_pending?
 
       [scheduled_at, created_at].compact.max
     end

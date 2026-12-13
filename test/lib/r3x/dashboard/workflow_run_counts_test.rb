@@ -145,7 +145,8 @@ module R3x
         assert_equal 0, counts.recent_activity_count(window: 24.hours)
         travel 13.hours
 
-        assert_equal job.scheduled_at.to_i, Workflow::Runs.new.find!(job.id).fetch(:recorded_at).to_i
+        assert_equal job.updated_at, Workflow::Runs.new.find!(job.id).fetch(:recorded_at)
+        assert_equal [job.id], ::Dashboard::Run.active_during(job.updated_at..job.updated_at + 1.hour).ids
         assert_equal 1, counts.recent_activity_count(window: 24.hours)
         assert_equal 0, counts.recent_activity_count(window: 30.minutes)
       end

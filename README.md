@@ -219,7 +219,12 @@ before retrying or submitting a new request after a failure.
 GoodJob keeps one run ID across retries and continuations. **Sleeping** includes
 the wait before the first saved step resumes. Recent activity counts each run
 once per window, including a sleeping run becoming due. A future wake-up alone
-does not count.
+does not count. Until the worker records new activity, the sleeping run keeps
+its place in history. Its wake-up time alone cannot clear a newer failure or
+change the queue and priority used by Run now.
+
+If the browser cannot save the log refresh setting in local storage, the
+dashboard keeps it in the current history entry across automatic reloads.
 
 When [switching from Solid Queue](docs/deployment.md#switching-from-solid-queue),
 use a **fresh PostgreSQL database**. Pause submissions and drain the old queue,

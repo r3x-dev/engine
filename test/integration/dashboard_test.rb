@@ -939,6 +939,33 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "Unavailable"
   end
 
+  test "a due continuation leaves the newer failure and its Run now queue in place" do
+    clear_tables
+    class_name = "Workflows::ManualOnlyWorkflow"
+    waiting = DashboardJobRows.create_job!(
+      job_class_name: class_name, arguments: [], queue_name: "batch", priority: 9, scheduled_at: 2.minutes.from_now,
+    )
+    waiting.update!(serialized_params: waiting.serialized_params.merge("continuation" => { "completed" => ["read"] }))
+    travel 1.minute
+    failed = DashboardJobRows.create_job!(
+      job_class_name: class_name, arguments: [], queue_name: "fast", priority: 1, finished_at: Time.current, error: "broken",
+    )
+    travel 2.minutes
+
+    get "/"
+
+    assert_select "#needs-attention a[href=?]", "/workflow-runs/#{failed.id}"
+    assert_select ".overview-recent-runs-table tbody tr:first-child a[href=?]", "/workflow-runs/#{failed.id}"
+
+    post "/workflows/manual_only_workflow/runs"
+
+    assert_response :see_other
+    request = Dashboard::EnqueueRequest.admissions.sole
+
+    assert_equal "fast", request.queue_name
+    assert_equal 1, request.priority
+  end
+
   test "run request follows only its reserved workflow even before admission finishes" do
     request = Dashboard::EnqueueRequest.find(enqueue_request)
     claim_job!(request)

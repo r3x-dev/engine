@@ -14,7 +14,10 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function dashboard(status = "sleeping", refreshable = true, selected = "30s", storageAvailable = true) {
+function dashboard(status = "sleeping", refreshable = true, selected = "30s", storageAvailable = true, history = {
+  state: null,
+  replaceState(state) { this.state = state }
+}) {
   const timers = new Map()
   const requests = []
   let nextTimer = 0
@@ -58,6 +61,7 @@ function dashboard(status = "sleeping", refreshable = true, selected = "30s", st
   }
   vm.runInNewContext(script, {
     document,
+    history,
     localStorage,
     AbortController,
     setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id },
@@ -78,6 +82,7 @@ function dashboard(status = "sleeping", refreshable = true, selected = "30s", st
     timers,
     get panel() { return currentPanel },
     get reloads() { return reloads },
+    reload(available = storageAvailable) { return dashboard(status, refreshable, selected, available, history) },
     change(value) { listener({ target: { closest: () => ({ value }) } }) },
     tick() {
       const [id, timer] = timers.entries().next().value
@@ -155,6 +160,22 @@ test("when storage is blocked, pause and interval choices still apply to this pa
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(app.panel.elements.select.value, "5s")
   assert.deepEqual([...app.timers.values()].map(timer => timer.delay), [5000])
+})
+
+test("a pause survives reload with blocked storage until a preference is saved", () => {
+  const app = dashboard("sleeping", true, null, false)
+  app.change("off")
+
+  const reloaded = app.reload()
+  assert.equal(reloaded.panel.elements.status.textContent, "Paused")
+  assert.equal(reloaded.timers.size, 0)
+
+  const recovered = reloaded.reload(true)
+  assert.equal(recovered.panel.elements.select.value, "off")
+  recovered.change("5s")
+  const saved = recovered.reload()
+  assert.equal(saved.panel.elements.select.value, "5s")
+  assert.deepEqual([...saved.timers.values()].map(timer => timer.delay), [5000])
 })
 
 test("turning polling off lets the pending request finish without restarting", async () => {

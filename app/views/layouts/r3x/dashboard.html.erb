@@ -894,7 +894,7 @@
         }
         let timeoutId
         let refreshing = false
-        let unsavedOption
+        let unsavedOption = history.state?.[storageKey]
 
         const panel = () => document.getElementById("run-logs")
 
@@ -919,6 +919,14 @@
             unsavedOption = undefined
           } catch (_) {
             unsavedOption = option
+          }
+
+          if (unsavedOption === history.state?.[storageKey]) return
+
+          try {
+            history.replaceState({ ...history.state, [storageKey]: unsavedOption }, "")
+          } catch (_) {
+            // Keep the in-memory choice if the browser also denies history updates.
           }
         }
 

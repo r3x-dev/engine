@@ -108,7 +108,7 @@ module R3x
           )
           return comparison unless comparison.zero?
 
-          comparison = compare_time(health_timestamp_for(left), health_timestamp_for(right), direction: "desc")
+          comparison = compare_time(left[:last_seen_at], right[:last_seen_at], direction: "desc")
           return comparison unless comparison.zero?
 
           compare_text(left[:title], right[:title], direction: "asc")
@@ -135,10 +135,6 @@ module R3x
 
         def health_rank(status)
           HEALTH_SORT_ORDER.index(status.to_s) || HEALTH_SORT_ORDER.length
-        end
-
-        def health_timestamp_for(workflow)
-          workflow.dig(:last_run, :recorded_at) || workflow[:last_seen_at]
         end
 
         def trigger_entries_for(workflow_key:, recurring_tasks:)
