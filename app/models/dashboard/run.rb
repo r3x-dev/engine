@@ -91,8 +91,7 @@ module Dashboard
       end
 
       def latest_outcome_candidates(class_names:)
-        now = Time.current
-        dashboard_visible(class_names).where(finished_at: outcome_window.ago(now)..now)
+        dashboard_visible(class_names).where("finished_at > ?", outcome_window.ago)
           .select("DISTINCT ON (job_class) good_jobs.*", failure_backtrace_sql)
           .order(:job_class, finished_at: :desc, id: :desc)
       end

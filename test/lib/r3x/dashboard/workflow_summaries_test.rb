@@ -170,6 +170,7 @@ module R3x
       end
 
       test "only a completed run changes the last outcome" do
+        freeze_time
         current = -> { Workflow::Summaries.new.find!("test_workflow").fetch(:outcome) }
         first = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 2.minutes.ago)
 
@@ -182,7 +183,9 @@ module R3x
         fresh.update!(performed_at: Time.current)
 
         assert_equal "failed", current.call.fetch(:status)
-        fresh.update!(finished_at: Time.current)
+
+        # A worker clock can be slightly ahead of the dashboard clock.
+        fresh.update!(finished_at: 2.seconds.from_now)
 
         assert_equal "finished", current.call.fetch(:status)
         assert_empty Overview.new.needs_attention
