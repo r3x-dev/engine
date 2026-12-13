@@ -159,8 +159,6 @@ module R3x
       end
 
       def dashboard_workflow_link(run)
-        return run.fetch(:workflow_title) unless run[:known_workflow]
-
         link_to run.fetch(:workflow_title), workflow_path(run.fetch(:workflow_key))
       end
 

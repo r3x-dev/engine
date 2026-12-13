@@ -26,7 +26,7 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
       }, RbConfig.ruby, "-e", script, chdir: directory)
 
       assert_predicate status, :success?, output
-      assert_equal "12,2,15", output.lines.last.strip
+      assert_equal "12,2,14", output.lines.last.strip
     end
   end
 
@@ -34,7 +34,7 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
     output, status = start_worker(ActiveRecord::Base.connection_db_config.url)
 
     assert_not_predicate status, :success?, output
-    assert_includes output, "GoodJob needs 15 database connections"
+    assert_includes output, "GoodJob needs 14 database connections"
   end
 
   test "worker accepts CLI thread sizing with an unlimited database pool" do
@@ -45,6 +45,18 @@ class JobsRuntimeProfileBootTest < ActiveSupport::TestCase
     output, status = start_worker(url.to_s)
 
     assert_predicate status, :success?, output
+  end
+
+  test "worker rejects a database without the GoodJob schema before polling" do
+    url = URI.parse(ActiveRecord::Base.connection_db_config.url)
+    options = URI.decode_www_form(url.query.to_s).to_h
+    url.query = URI.encode_www_form(options.merge("max_connections" => "-1", "schema_search_path" => "pg_catalog"))
+
+    output, status = start_worker(url.to_s)
+
+    assert_not_predicate status, :success?, output
+    assert_includes output, "good_job"
+    assert_not_includes output, "GoodJob background task failed"
   end
 
   test "production jobs profile boots workflow runtime without loading web classes" do

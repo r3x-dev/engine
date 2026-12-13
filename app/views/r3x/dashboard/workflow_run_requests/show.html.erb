@@ -1,26 +1,29 @@
-<% content_for :title, @workflow.fetch(:title) %>
+<% title = @workflow_key.titleize %>
+<% content_for :title, title %>
 <% waiting = %w[finished failed].exclude?(@request.status) %>
 <% failure = @request.failure_details %>
 
 <nav class="breadcrumbs" aria-label="Breadcrumb">
   <%= link_to "Overview", root_path %>
   <span>/</span>
-  <%= link_to @workflow.fetch(:title), workflow_path(@workflow.fetch(:workflow_key)) %>
-  <span>/</span>
+  <% if @workflow_path %>
+    <%= link_to title, @workflow_path %>
+    <span>/</span>
+  <% end %>
   <span aria-current="page">Starting run</span>
 </nav>
 
 <section class="page-header">
   <div>
-    <h2 class="page-title"><%= @workflow.fetch(:title) %></h2>
+    <h2 class="page-title"><%= title %></h2>
     <p>Your run request was received.</p>
   </div>
-  <%= link_to "Back to workflow", workflow_path(@workflow.fetch(:workflow_key)), class: "button subtle" %>
+  <%= link_to "Back to workflow", @workflow_path, class: "button subtle" if @workflow_path %>
 </section>
 
 <section class="panel stack panel-spaced">
   <% if waiting %>
-    <div data-r3x-run-tracking-url="<%= workflow_run_request_path(workflow_key: @workflow.fetch(:workflow_key), id: @request.id, format: :json) %>"
+    <div data-r3x-run-tracking-url="<%= workflow_run_request_path(workflow_key: @workflow_key, id: @request.id, format: :json) %>"
          data-r3x-run-status="<%= @request.status %>">
       <h3 class="section-title">Waiting for worker</h3>
       <p>The worker will start your run when it is available. This page will open its status and logs automatically.</p>

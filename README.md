@@ -184,26 +184,43 @@ The default web surface is server-rendered and intentionally small:
 - `/workflows` shows workflow health reconstructed from persisted queue data
 - `/workflow-runs` shows recent runs inside the GoodJob retention window
 
+Web builds the catalog from observed workflow runs and a copy of the schedules
+written at scheduler startup. Cron runs from the loaded workflow packs. If
+[dashboard sync fails](docs/deployment.md#dashboard-schedule-sync), the copy
+can be stale even while cron runs. Workers reject unknown trigger keys before
+enqueueing a workflow.
+
 Dashboard Run now queues an admission request for a worker that has loaded the
-workflow packs. The worker enqueues the real workflow through Active Job, so its
+workflow packs. The web process commits the request and its GoodJob notification
+together. The worker enqueues the real workflow through Active Job, so its
 callbacks and GoodJob concurrency policy also apply to dashboard runs.
 Run now opens a waiting page and follows that request's workflow run automatically,
 showing its status and optional live logs. Status updates do not depend on the log
 provider. The workflow page keeps request history in technical details and surfaces
 admission errors separately; an admitted request is not a successful workflow run.
+The saved request URL works while the request is retained, even if the last
+manual run expires and the workflow drops out of the catalog.
 Rerun on a failed run starts a **new run from the beginning** with the original
 trigger and inputs. It does not resume a saved step or undo previous deliveries.
 Requests reserve their workflow's Active Job ID before admission so concurrent
 starts, retries and continuations remain associated with the correct run.
+Admission requires immediate enqueue through a non-inline GoodJob adapter.
+The worker commits the workflow row only after enqueue callbacks succeed.
+Keep external effects out of enqueue callbacks. Rolling back a database transaction
+cannot undo a delivery.
 GoodJob can pick up an interrupted request again. If its reserved workflow run is still
 recorded, the worker completes the request without enqueueing another run.
-Check workflow history and worker logs before submitting a new request after a failure.
+If cleanup removes the run before the request is acknowledged, replaying
+the request can run the workflow again with the same ID. There is no separate
+permanent receipt. Check workflow history, worker logs and delivery records
+before retrying or submitting a new request after a failure.
 
-Before deploying this request format, pause dashboard run submissions and finish
-pending admission requests with the old workers. Do not mix old and new web/worker
-versions during this switch. The new worker requires the reserved workflow job ID;
-old pending requests are intentionally incompatible.
-Existing workflow jobs and completed request history do not need conversion.
+When [switching from Solid Queue](docs/deployment.md#switching-from-solid-queue),
+use a **fresh PostgreSQL database**. Pause submissions and drain the old queue,
+including pending requests, on the old version. The new worker requires the
+reserved workflow job ID. Old requests, jobs and history stay in the old database.
+Reconcile deliveries and restore the necessary cache state before enabling cron or
+accepting new work.
 
 If `R3X_LOGS_PROVIDER=victorialogs` and `R3X_VICTORIA_LOGS_URL` are configured, run pages can show
 indexed logs correlated by Active Job IDs. Set `R3X_LOG_FORMAT=json` when you want structured logs

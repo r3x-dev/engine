@@ -550,7 +550,8 @@ class DashboardTest < ActionDispatch::IntegrationTest
     workflow = Workflows::AdmissionWorkflow
     previous_adapter = workflow.queue_adapter
     workflow.queue_adapter = :good_job
-    original_input = ["manual:manual", { trigger_payload: { "partition" => "original", "date" => Date.new(2026, 4, 23) } }]
+    payload = { "partition" => "original", "date" => Date.new(2026, 4, 23) }.with_indifferent_access
+    original_input = ["manual:manual", { trigger_payload: payload }]
     failed = DashboardJobRows.create_job!(job_class_name: workflow.name, arguments: original_input, queue_name: "replay", priority: 2,
       created_at: 5.minutes.ago)
     failed.executions.create!(job_class: workflow.name, queue_name: "replay", serialized_params: failed.serialized_params,
@@ -581,7 +582,10 @@ class DashboardTest < ActionDispatch::IntegrationTest
     GoodJob::Job.find(request.id).perform(lock_id: nil)
     new_run = request.workflow_run
 
-    assert_equal original_input, ActiveJob::Arguments.deserialize(new_run.serialized_params.fetch("arguments"))
+    restored = ActiveJob::Arguments.deserialize(new_run.serialized_params.fetch("arguments"))
+
+    assert_equal original_input, restored
+    assert_equal "original", restored.last.fetch(:trigger_payload)[:partition]
     assert_equal "replay", new_run.queue_name
     assert_equal 2, new_run.priority
     assert_equal 0, new_run.resumptions
@@ -590,6 +594,31 @@ class DashboardTest < ActionDispatch::IntegrationTest
     get "/workflows/admission_workflow/run-requests/#{request.id}"
 
     assert_redirected_to "/workflow-runs/#{new_run.id}"
+  ensure
+    workflow.queue_adapter = previous_adapter
+  end
+
+  test "rerun resolves pack constants only on the worker" do
+    workflow = Workflows::AdmissionWorkflow
+    previous_adapter = workflow.queue_adapter
+    workflow.queue_adapter = :good_job
+    pack_type = Class.new
+    failed = stub_const(Workflows, :ReportType, pack_type, exists: false) do
+      DashboardJobRows.create_job!(job_class_name: workflow.name, error: "boom", finished_at: Time.current,
+        arguments: ["manual:manual", { trigger_payload: { "type" => pack_type } }])
+    end
+
+    post "/workflow-runs/#{failed.id}/rerun"
+
+    assert_response :see_other
+    request = Dashboard::EnqueueRequest.for_workflow([workflow.name]).sole
+    stub_const(Workflows, :ReportType, pack_type, exists: false) do
+      GoodJob::Job.find(request.id).perform(lock_id: nil)
+
+      restored = ActiveJob::Arguments.deserialize(request.workflow_run.serialized_params.fetch("arguments"))
+
+      assert_same pack_type, restored.last.dig(:trigger_payload, "type")
+    end
   ensure
     workflow.queue_adapter = previous_adapter
   end
@@ -925,6 +954,47 @@ class DashboardTest < ActionDispatch::IntegrationTest
     follow_redirect!
 
     assert_includes response.body, "Completed"
+  end
+
+  test "a saved request stays readable when GoodJob expires the last manual run" do
+    clear_tables
+    DashboardJobRows.create_job!(
+      job_class_name: "Workflows::ManualOnlyWorkflow",
+      arguments: [],
+      finished_at: 20.days.ago,
+      created_at: 21.days.ago,
+      updated_at: 20.days.ago,
+    )
+    post "/workflows/manual_only_workflow/runs"
+
+    assert_response :see_other
+
+    url = response.location
+    request = Dashboard::EnqueueRequest.for_workflow(["Workflows::ManualOnlyWorkflow"]).sole
+
+    GoodJob.cleanup_preserved_jobs
+
+    assert_empty Dashboard::Run.direct_workflows
+
+    get url
+
+    assert_response :success
+    assert_includes response.body, "Waiting for worker"
+    assert_select 'a[href="/workflows/manual_only_workflow"]', count: 0
+
+    DashboardJobRows.fail_job!(job_id: request.id, error: { "exception_class" => "NameError", "message" => "Missing workflow" })
+    get "#{url}.json"
+
+    assert_response :success
+    assert_equal({ "status" => "failed" }, response.parsed_body)
+
+    get url
+
+    assert_includes response.body, "Missing workflow"
+
+    get "/workflows"
+
+    assert_not_includes response.body, "/workflows/manual_only_workflow/runs"
   end
 
   test "run request polling waits for admission without requiring logs" do

@@ -37,6 +37,19 @@ module R3x
         end
       end
 
+      test "combined jobs leave the previous schedule intact when the worker cannot start" do
+        previous_arguments = ARGV.dup
+        ARGV.replace(%w[start --threads=1])
+        GoodJobSchema.stubs(:verify_worker!).raises("Cannot write executions")
+        Boot.expects(:load_and_schedule!).never
+
+        error = assert_raises(RuntimeError) { Entrypoint.start_jobs! }
+
+        assert_equal "Cannot write executions", error.message
+      ensure
+        ARGV.replace(previous_arguments)
+      end
+
       test "worker loads workflows and has no cron entries" do
         previous_options = GoodJob.configuration.options.dup
         order = sequence("startup")

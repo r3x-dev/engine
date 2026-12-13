@@ -15,7 +15,6 @@ module R3x
             active_job_id: job.active_job_id,
             enqueued_at: job.created_at,
             finished_at: (job.status == "finished") ? job.finished_at : nil,
-            known_workflow: true,
             scheduled_at: job.scheduled_at,
             started_at: job.started_at,
             trigger_key: job.trigger_key,
@@ -48,7 +47,7 @@ module R3x
           {
             workflow_key:,
             class_name: job.class_name,
-            arguments: params.fetch("arguments"),
+            serialized_arguments: params.fetch("arguments"),
             queue_name: params.fetch("queue_name").presence || GoodJob::Job::DEFAULT_QUEUE_NAME,
             priority: params.fetch("priority") || GoodJob::Job::DEFAULT_PRIORITY,
           }

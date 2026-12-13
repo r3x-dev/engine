@@ -59,9 +59,9 @@ if jobs_in_puma
   single do
     after_booted { GoodJob.capsule.start }
     # Puma may invoke these callbacks from a signal trap.
-    shutdown_jobs = ->(*) { Thread.new { GoodJob.capsule.shutdown }.value } # rubocop:disable ThreadSafety/NewThread
-    after_stopped(&shutdown_jobs)
-    before_restart(&shutdown_jobs)
+    after_stopped { Thread.new { GoodJob.capsule.shutdown }.value } # rubocop:disable ThreadSafety/NewThread
+    # Puma restores Bundler's environment before before_restart. Drain on the server thread first.
+    @config.events.register(:state) { |state| GoodJob.capsule.shutdown if state == :restart }
   end
 end
 

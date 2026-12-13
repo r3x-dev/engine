@@ -11,7 +11,7 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     with_env("RAILS_MAX_THREADS" => "1", "R3X_JOBS_IN_PUMA" => "false", "R3X_DATABASE_URL" => "postgres://localhost/r3x") do
       production = database_config.fetch("production")
 
-      assert_equal 7, production.fetch("primary").fetch("max_connections")
+      assert_equal 6, production.fetch("primary").fetch("max_connections")
     end
   end
 
@@ -19,7 +19,7 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     R3x::RuntimeProfile.stubs(:current).returns("jobs")
 
     with_env("RAILS_MAX_THREADS" => "1", "GOOD_JOB_QUEUES" => "first:3;second:4|third:5") do
-      assert_equal 10, database_config.fetch("development").fetch("primary").fetch("max_connections")
+      assert_equal 9, database_config.fetch("development").fetch("primary").fetch("max_connections")
     end
   end
 
@@ -29,7 +29,7 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     with_env("RAILS_MAX_THREADS" => "7", "R3X_JOBS_IN_PUMA" => nil) do
       development = database_config.fetch("development")
 
-      assert_equal 14, development.fetch("primary").fetch("max_connections")
+      assert_equal 13, development.fetch("primary").fetch("max_connections")
     end
   end
 

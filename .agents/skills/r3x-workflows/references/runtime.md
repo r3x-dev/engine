@@ -111,5 +111,8 @@ at startup. Stop schedulers using the previous schedule before starting the new 
 and supported types must stay aligned with `lib/r3x/triggers/*.rb`.
 
 Scheduling requires a prepared database (`bin/setup`, `bin/rails db:prepare`, or
-the Docker entrypoint); propagate recurring-task synchronization errors and do not
-silently skip scheduling when the database or queue tables are missing.
+the Docker entrypoint). Fail startup on invalid catalogs or unavailable queue
+storage. If only the dashboard snapshot write fails, log the failure, recheck
+GoodJob and keep cron running. Follow the
+[dashboard sync procedure](../../../../docs/deployment.md#dashboard-schedule-sync)
+before resuming submissions.

@@ -6,20 +6,20 @@ module R3x
       Integer(ENV.fetch("RAILS_MAX_THREADS", 3))
     end
 
-    def self.puma_connections
-      puma_threads + required_connections(GoodJob.configuration, fork_workers: false)
+    def self.puma_connections(threads = puma_threads)
+      threads + required_connections(GoodJob.configuration, fork_workers: false)
     end
 
     def self.required_connections(configuration, fork_workers:)
-      if fork_workers && configuration.cluster?
-        return configuration.subprocess_configs.map { |pool| required_connections(pool, fork_workers: false) }.max
-      end
+      pools = fork_workers && configuration.cluster? ? configuration.subprocess_configs : [configuration]
+      # GoodJob needs connections for the shared executor and LISTEN/NOTIFY.
+      pools.map { |pool| execution_threads(pool) }.max + GoodJob::SharedExecutor::MAX_THREADS
+    end
 
-      threads = configuration.flattened_queue_string.split(";").sum do |group|
+    def self.execution_threads(configuration)
+      configuration.flattened_queue_string.split(";").sum do |group|
         group.split(":")[1].presence&.to_i || configuration.threads
       end
-      # GoodJob needs connections for the shared executor and LISTEN/NOTIFY.
-      threads + 3
     end
 
     def self.capacity_error(required)

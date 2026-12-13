@@ -169,7 +169,82 @@ module R3x
       assert_equal first_count, second_count
     end
 
-    test "load_and_schedule! propagates SQL errors from recurring task synchronization" do
+    %w[good_jobs good_job_settings good_job_processes good_job_executions good_job_concurrency_claims good_job_batches].each do |table|
+      test "scheduling requires #{table}" do
+        GoodJob::Job.connection.execute("ALTER TABLE #{table} RENAME TO unavailable_table")
+
+        error = assert_raises(ActiveRecord::StatementInvalid) { RecurringTasksConfig.schedule_all! }
+
+        assert_includes error.message, table
+      end
+    end
+
+    test "the scheduler requires a unique occurrence index" do
+      GoodJob::Job.connection.execute("DROP INDEX index_good_jobs_on_cron_key_and_cron_at_cond")
+
+      assert_raises(ActiveRecord::StatementInvalid) { RecurringTasksConfig.schedule_all! }
+    end
+
+    test "preparing a schedule never queues a probe job" do
+      assert_no_difference -> { GoodJob::Job.count } do
+        RecurringTasksConfig.schedule_all!
+      end
+    end
+
+    test "a missing dashboard table leaves the current cron schedule available" do
+      RecurringTask.connection.execute("ALTER TABLE r3x_recurring_tasks RENAME TO unavailable_table")
+      expected = RecurringTasksConfig.to_h
+
+      logs = capture_logged_output { assert_equal expected, RecurringTasksConfig.schedule_all! }
+
+      assert_includes logs, "Dashboard schedule sync failed"
+      assert_includes logs, "r3x_recurring_tasks"
+    end
+
+    test "a failed dashboard upsert rolls back stale removal without losing cron" do
+      task = RecurringTask.create!(
+        key: "workflow:old:schedule:removed",
+        class_name: "Workflows::Old",
+        queue_name: "default",
+        arguments: ["schedule:removed"],
+        schedule: "0 * * * *",
+      )
+      RecurringTask.connection.execute("ALTER TABLE r3x_recurring_tasks ADD CONSTRAINT reject_refresh CHECK (false) NOT VALID")
+
+      assert_equal RecurringTasksConfig.to_h, RecurringTasksConfig.schedule_all!
+      assert_predicate task.reload, :persisted?
+    end
+
+    test "a missing dashboard column leaves cron available" do
+      RecurringTask.connection.remove_column(:r3x_recurring_tasks, :queue_name)
+      RecurringTask.reset_column_information
+
+      logs = capture_logged_output { assert_equal RecurringTasksConfig.to_h, RecurringTasksConfig.schedule_all! }
+
+      assert_includes logs, "Dashboard schedule sync failed"
+      assert_includes logs, "queue_name"
+    ensure
+      RecurringTask.reset_column_information
+    end
+
+    test "a missing dashboard index leaves cron available" do
+      RecurringTask.connection.remove_index(:r3x_recurring_tasks, :key)
+      RecurringTask.reset_column_information
+
+      assert_equal RecurringTasksConfig.to_h, RecurringTasksConfig.schedule_all!
+    ensure
+      RecurringTask.reset_column_information
+    end
+
+    test "invalid upsert arguments do not look like a dashboard outage" do
+      RecurringTask.stubs(:upsert_all).raises(ArgumentError, "Unexpected input")
+
+      error = assert_raises(ArgumentError) { RecurringTasksConfig.schedule_all! }
+
+      assert_equal "Unexpected input", error.message
+    end
+
+    test "load_and_schedule! propagates SQL errors from scheduling" do
       scheduling_error = ActiveRecord::StatementInvalid.new("Recurring task synchronization failed")
       RecurringTasksConfig.stubs(:schedule_all!).raises(scheduling_error)
 

@@ -6,10 +6,10 @@ require "shellwords"
 require "securerandom"
 
 class WorkflowBootTest < ActiveSupport::TestCase
-  test "combined Puma checks the effective pool size from the database URL" do
+  test "combined Puma checks CLI thread overrides against the effective database pool" do
     database_url = URI.parse(ActiveRecord::Base.connection_db_config.url)
     options = URI.decode_www_form(database_url.query.to_s).to_h
-    command = %(bundle exec ruby -e 'require "./config/environment"; Rails.application.load_server' 2>&1)
+    boot = 'require "./config/environment"; Rails.application.load_server'
     env = {
       "RAILS_ENV"               => "production",
       "R3X_JOBS_IN_PUMA"        => "true",
@@ -19,14 +19,14 @@ class WorkflowBootTest < ActiveSupport::TestCase
       "GOOD_JOB_QUEUES"         => "one:2;two:2",
     }
 
-    database_url.query = URI.encode_www_form(options.merge("max_connections" => "2"))
-    output = run_command(command, env: env.merge("R3X_DATABASE_URL" => database_url.to_s))
+    database_url.query = URI.encode_www_form(options.merge("max_connections" => "8"))
+    env["R3X_DATABASE_URL"] = database_url.to_s
+    output = run_command(%(bundle exec ruby -rpuma/cli -e 'Puma::CLI.new(%w[-C config/puma.rb -t 0:20]); #{boot}' 2>&1), env:)
 
     assert_not_predicate $?, :success?, output
-    assert_includes output, "GoodJob needs 8 database connections"
+    assert_includes output, "GoodJob needs 26 database connections"
 
-    database_url.query = URI.encode_www_form(options.merge("max_connections" => "8"))
-    output = run_command(command, env: env.merge("R3X_DATABASE_URL" => database_url.to_s))
+    output = run_command(%(bundle exec ruby -e '#{boot}' 2>&1), env:)
 
     assert_predicate $?, :success?, output
   end
@@ -169,10 +169,12 @@ class WorkflowBootTest < ActiveSupport::TestCase
       end
 
       class GoodJob::CLI
-        def self.start(argv)
-          abort "Expected workflows to be scheduled before starting the CLI" unless File.exist?(#{schedule_marker_path.to_s.inspect})
-          abort "Expected the CLI to receive the entrypoint arguments" unless argv == %w[start --threads=2]
-          File.write(#{cli_marker_path.to_s.inspect}, "1")
+        no_commands do
+          def start
+            abort "Expected workflows to be scheduled before starting GoodJob" unless File.exist?(#{schedule_marker_path.to_s.inspect})
+            abort "Expected the CLI to receive the entrypoint arguments" unless options[:threads] == 2
+            File.write(#{cli_marker_path.to_s.inspect}, "1")
+          end
         end
       end
 

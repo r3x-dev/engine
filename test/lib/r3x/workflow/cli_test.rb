@@ -173,6 +173,19 @@ module R3x
         end
       end
 
+      test "a full GoodJob queue limits separate enqueues but not local resumptions" do
+        workflow = Workflows::CallbackWorkflow
+        previous_adapter = workflow.queue_adapter
+        workflow.queue_adapter = :good_job
+        workflow.stubs(:enqueue_separate_run?).returns(true)
+        queued = workflow.perform_later
+
+        assert_equal 1, run_callback_workflow.fetch("resumptions")
+        assert_equal queued.job_id, GoodJob::Job.where(job_class: workflow.name).sole.active_job_id
+      ensure
+        workflow.queue_adapter = previous_adapter
+      end
+
       test "run preserves job correlation tags across resumptions" do
         output = capture_logged_output { run_callback_workflow }
         starts = output.lines.map { |line| MultiJSON.parse(line) }.select do |entry|

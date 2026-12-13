@@ -4,6 +4,9 @@ require "test_helper"
 require_relative "../../../fixtures/workflows/admission_workflow/workflow"
 
 class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
+  # Exercise the actual commit boundary, including before_commit rollbacks.
+  self.use_transactional_tests = false
+
   setup do
     TestDbCleanup.clear_runtime_tables!
     @original_adapter = Workflows::AdmissionWorkflow.queue_adapter
@@ -70,6 +73,17 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
     assert_empty workflow_jobs
   end
 
+  test "a removed trigger fails admission before the worker enqueues the workflow" do
+    request = enqueue_request(["schedule:removed"])
+
+    result = perform(request)
+
+    assert_instance_of ArgumentError, result.unhandled_error
+    assert_includes result.unhandled_error.message, "schedule:removed"
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+  end
+
   test "recovery completes an interrupted request whose workflow was already enqueued" do
     arguments = ["manual:manual"]
     request = enqueue_request(arguments)
@@ -85,7 +99,7 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
   end
 
   test "a real enqueue callback abort is visible as an admission failure" do
-    request = enqueue_request(["abort"])
+    request = enqueue_request(["manual:manual", { trigger_payload: { "callback" => "abort" } }])
 
     result = perform(request)
 
@@ -93,6 +107,99 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
     assert_includes result.unhandled_error.message, "aborted or discarded"
     assert_equal "failed", request.reload.status
     assert_empty workflow_jobs
+  end
+
+  test "a callback that rolls back the insert cannot acknowledge a missing workflow" do
+    request = enqueue_request(["manual:manual", { trigger_payload: { "callback" => "rollback_enqueued_child" } }])
+
+    result = perform(request)
+
+    assert_instance_of RuntimeError, result.unhandled_error
+    assert_includes result.unhandled_error.message, "aborted or discarded"
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+  end
+
+  test "a failing after_enqueue callback leaves no executable workflow" do
+    request = enqueue_request(["manual:manual", { trigger_payload: { "callback" => "raise_after_enqueue" } }])
+
+    result = perform(request)
+
+    assert_equal "Admission callback failed", result.unhandled_error.message
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+  end
+
+  test "a rollback at commit fails admission without leaving a workflow" do
+    request = enqueue_request(["manual:manual", { trigger_payload: { "callback" => "rollback_before_commit" } }])
+
+    result = perform(request)
+
+    assert_instance_of RuntimeError, result.unhandled_error
+    assert_includes result.unhandled_error.message, "admission was rolled back"
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+  end
+
+  test "admission preserves the resolved queue from a prefixed workflow" do
+    workflow = Workflows::AdmissionWorkflow
+    workflow.stubs(:queue_name_prefix).returns("prod")
+    queue_name = workflow.new.set(queue: :critical).queue_name
+    id = Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: workflow.name, arguments: [], queue_name:, priority: 2)
+    request = Dashboard::EnqueueRequest.find(id)
+
+    perform(request)
+
+    assert_equal "prod_critical", request.queue_name
+    assert_equal request.queue_name, request.workflow_run.queue_name
+  end
+
+  test "an inline adapter cannot execute a workflow during admission" do
+    Workflows::AdmissionWorkflow.queue_adapter = GoodJob::Adapter.new(execution_mode: :inline)
+    request = enqueue_request(["manual:manual"])
+
+    result = perform(request)
+
+    assert_instance_of ArgumentError, result.unhandled_error
+    assert_includes result.unhandled_error.message, "immediate GoodJob enqueue"
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+    assert_empty GoodJob::Execution.where(active_job_id: request.workflow_job_id)
+  end
+
+  test "admission rejects deferred enqueue before it can escape the transaction" do
+    original_setting = Workflows::AdmissionWorkflow.enqueue_after_transaction_commit
+    Workflows::AdmissionWorkflow.enqueue_after_transaction_commit = true
+    request = enqueue_request(["manual:manual"])
+
+    result = perform(request)
+
+    assert_instance_of ArgumentError, result.unhandled_error
+    assert_includes result.unhandled_error.message, "immediate GoodJob enqueue"
+    assert_equal "failed", request.reload.status
+    assert_empty workflow_jobs
+  ensure
+    Workflows::AdmissionWorkflow.enqueue_after_transaction_commit = original_setting
+  end
+
+  test "a request rejected for another adapter can be retried after correcting it" do
+    Workflows::AdmissionWorkflow.queue_adapter = :test
+    request = enqueue_request(["manual:manual"])
+
+    result = perform(request)
+
+    assert_instance_of ArgumentError, result.unhandled_error
+    assert_includes result.unhandled_error.message, "immediate GoodJob enqueue"
+    assert_equal "failed", request.reload.status
+    assert_empty Workflows::AdmissionWorkflow.queue_adapter.enqueued_jobs
+    assert_empty workflow_jobs
+
+    Workflows::AdmissionWorkflow.queue_adapter = :good_job
+    GoodJob::Job.find(request.id).retry_job
+    perform(request)
+
+    assert_equal "finished", request.reload.status
+    assert_equal request.workflow_job_id, workflow_jobs.sole.active_job_id
   end
 
   private

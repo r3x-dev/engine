@@ -2,15 +2,14 @@
 
 require "test_helper"
 require "puma/configuration"
-require "puma/log_writer"
 
 class PumaConfigTest < ActiveSupport::TestCase
-  test "single-process hot restart drains GoodJob" do
+  test "single-process hot restart drains GoodJob before Puma restores the launch environment" do
     with_env("R3X_JOBS_IN_PUMA" => "true") do
       config = load_puma_config(workers: 0)
       GoodJob.capsule.expects(:shutdown)
 
-      config.run_hooks(:before_restart, Object.new, Puma::LogWriter.stdio)
+      config.events.fire(:state, :restart)
     end
   end
 

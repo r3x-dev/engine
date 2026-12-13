@@ -2,6 +2,10 @@
 
 module Workflows
   class CallbackWorkflow < R3x::Workflow::Base
+    include GoodJob::ActiveJobExtensions::Concurrency
+
+    good_job_concurrency_rule label: "callback-workflow", apply_label: true, enqueue_limit: 1
+
     EVENTS = Concurrent::Array.new
 
     self.resume_options = { wait: 0 }

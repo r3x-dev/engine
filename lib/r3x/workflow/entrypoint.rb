@@ -8,15 +8,17 @@ module R3x
       def boot_server!
         return unless R3x::Env.fetch_boolean("R3X_JOBS_IN_PUMA", true)
 
-        error = GoodJobPool.capacity_error(GoodJobPool.puma_connections)
+        config = Puma.cli_config if defined?(Puma.cli_config)
+        threads = config ? config.options[:max_threads] : GoodJobPool.puma_threads
+        error = GoodJobPool.capacity_error(GoodJobPool.puma_connections(threads))
         raise ArgumentError, error if error
 
+        GoodJobSchema.verify_worker!
         Boot.load_and_schedule!
       end
 
       def start_jobs!
-        Boot.load_and_schedule!
-        JobsCli.start(ARGV)
+        JobsCli.start(ARGV, schedule: true)
       end
 
       def start_jobs_worker!
@@ -26,9 +28,9 @@ module R3x
       end
 
       def start_jobs_scheduler!
-        Boot.load_and_schedule!
         # A scheduler enqueues cron jobs and leaves execution to the worker.
-        JobsCli.start([*ARGV, "--threads=0", "--max-cache=0", "--poll-interval=-1", "--subprocesses=0", "--queues=+"])
+        arguments = [*ARGV, "--threads=0", "--max-cache=0", "--poll-interval=-1", "--subprocesses=0", "--queues=+"]
+        JobsCli.start(arguments, schedule: true)
       end
     end
   end

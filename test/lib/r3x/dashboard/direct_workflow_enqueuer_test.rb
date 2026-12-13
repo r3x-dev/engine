@@ -17,7 +17,7 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
     assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
       request_id = Dashboard::DirectWorkflowEnqueuer.enqueue!(
         class_name: "Workflows::NotMounted",
-        arguments: ["scheduled", { "trigger_payload" => { "id" => "42" }, "_aj_symbol_keys" => ["trigger_payload"] }],
+        serialized_arguments: ["scheduled", { "trigger_payload" => { "id" => "42" }, "_aj_symbol_keys" => ["trigger_payload"] }],
         queue_name: "critical",
         priority: 7,
       )
@@ -44,5 +44,15 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
     assert_empty Dashboard::Run.direct_workflows
     assert_empty R3x::Dashboard::Workflow::Catalog.new.workflow_keys
     assert_empty R3x::Dashboard::Workflow::Runs.new.all
+  end
+
+  test "a failed GoodJob notification never leaves a runnable request after the dashboard reports failure" do
+    GoodJob::Notifier.stubs(:notify).raises(ActiveRecord::StatementInvalid.new("NOTIFY failed"))
+
+    assert_no_difference -> { Dashboard::EnqueueRequest.for_workflow(["Workflows::NotMounted"]).count } do
+      assert_raises(Dashboard::Run::EnqueueError) do
+        Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name: "Workflows::NotMounted", arguments: [], queue_name: "default", priority: 0)
+      end
+    end
   end
 end

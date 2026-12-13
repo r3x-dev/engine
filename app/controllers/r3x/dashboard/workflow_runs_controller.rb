@@ -31,11 +31,10 @@ module R3x
       def rerun
         run = Workflow::Runs.new.find_for_rerun!(params[:id])
         workflow_key = run.fetch(:workflow_key)
-        arguments = ActiveJob::Arguments.deserialize(run.fetch(:arguments))
-        request_id = ::Dashboard::Run.enqueue_direct!(**run.except(:workflow_key, :arguments), arguments:)
+        request_id = ::Dashboard::Run.enqueue_direct!(**run.except(:workflow_key))
 
         redirect_to workflow_run_request_path(workflow_key:, id: request_id), status: :see_other
-      rescue ::Dashboard::Run::EnqueueError, ActiveJob::DeserializationError
+      rescue ::Dashboard::Run::EnqueueError
         render_enqueue_failure(workflow_key)
       end
 

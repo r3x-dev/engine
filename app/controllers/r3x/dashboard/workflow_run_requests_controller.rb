@@ -4,10 +4,12 @@ module R3x
   module Dashboard
     class WorkflowRunRequestsController < ApplicationController
       def show
+        @request = ::Dashboard::EnqueueRequest.admissions.includes(:waiting_claim).find(params[:id])
         catalog = Workflow::Catalog.new
-        @workflow = catalog.find!(params[:workflow_key])
-        @request = ::Dashboard::EnqueueRequest.for_workflow(catalog.class_names_for(params[:workflow_key]))
-          .includes(:waiting_claim).find(params[:id])
+        @workflow_key = catalog.workflow_key_for(@request.workflow_class_name)
+        raise ActiveRecord::RecordNotFound unless @workflow_key == params[:workflow_key]
+
+        @workflow_path = workflow_path(@workflow_key) if catalog.workflow_keys.include?(@workflow_key)
         run = @request.workflow_run
 
         respond_to do |format|

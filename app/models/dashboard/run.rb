@@ -27,8 +27,8 @@ module Dashboard
     end
 
     class << self
-      def enqueue_direct!(class_name:, arguments:, queue_name:, priority:)
-        Dashboard::DirectWorkflowEnqueuer.enqueue!(class_name:, arguments:, queue_name:, priority:)
+      def enqueue_direct!(...)
+        Dashboard::DirectWorkflowEnqueuer.enqueue!(...)
       end
 
       def trigger_enqueue_options_for(task)
