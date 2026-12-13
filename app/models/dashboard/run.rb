@@ -88,7 +88,8 @@ module Dashboard
 
       def active_during(time_range)
         attempts = GoodJob::Execution.where(created_at: time_range).or(GoodJob::Execution.where(finished_at: time_range))
-        where(Arel.sql(recorded_at_sql).between(time_range)).or(where(id: attempts.select(:active_job_id)))
+        wakeups = for_status("sleeping").where(scheduled_at: time_range)
+        where(Arel.sql(recorded_at_sql).between(time_range)).or(wakeups).or(where(id: attempts.select(:active_job_id)))
       end
 
       def normalize_arguments(argument)

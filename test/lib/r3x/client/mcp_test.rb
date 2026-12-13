@@ -19,6 +19,18 @@ module R3x
         assert_equal result, client.call_tool("inspect_document", arguments:)
       end
 
+      test "each tool call starts a new handshake on a reused client" do
+        stub_protocol
+        stub_mcp("tools/call", params: { name: "source_status", arguments: {} }, result: { "content" => [] })
+
+        connection = client
+        2.times { connection.call_tool("source_status") }
+
+        %w[initialize notifications/initialized tools/call].each do |method|
+          assert_requested :post, "http://mcp.test/rpc", body: hash_including(method:), times: 2
+        end
+      end
+
       test "accepts a text-only result and defaults to empty arguments" do
         result = { "content" => [{ "type" => "text", "text" => "Available" }] }
         stub_protocol

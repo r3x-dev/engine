@@ -3,11 +3,8 @@
 <%
   trigger_key = @run[:trigger_key]
   failure_summary = dashboard_error_summary(@run[:error])
-  terminal_time = if @run[:finished_at].present?
-                    @run[:finished_at]
-                  elsif @run[:status] == "failed"
-                    @run[:recorded_at]
-                  end
+  tracking = dashboard_tracking?(@run.fetch(:status))
+  terminal_time = @run[:recorded_at] unless tracking
 %>
 
 <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -43,8 +40,9 @@
   <% end %>
 </section>
 
-<% unless %w[finished failed].include?(@run[:status]) %>
+<% if tracking %>
   <div data-r3x-run-tracking-url="<%= workflow_run_path(@run[:job_id], format: :json) %>"
+       data-r3x-resumptions="<%= @run.fetch(:resumptions) %>"
        data-r3x-run-status="<%= @run[:status] %>">
     <p class="meta" role="status" data-r3x-run-tracking-message>Updates automatically.</p>
   </div>

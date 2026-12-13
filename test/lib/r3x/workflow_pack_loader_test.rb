@@ -135,7 +135,6 @@ module R3x
     test "failed initial load leaves the registry empty and allows another load" do
       with_replacement_catalog do |broken_file|
         Workflow::Registry.reset!
-        Workflow::PackLoader::LOADED.make_false
 
         assert_raises(RuntimeError) do
           Workflow::PackLoader.load!
@@ -148,6 +147,21 @@ module R3x
 
         assert_equal [Workflows::ReplacementWorkflow], Workflow::Registry.all
       end
+    end
+
+    test "a disabled-only catalog remains loaded until reset" do
+      previous_workflows = Workflow::Registry.all
+      with_env("R3X_WORKFLOW_PATHS" => Rails.root.join("test/fixtures/workflows/disabled_workflow").to_s) do
+        Workflow::PackLoader.load!(rebuild_registry: true)
+      end
+      Workflow::PackLoader.load!
+
+      assert_empty Workflow::Registry.all
+
+      Workflow::Registry.reset!
+      Workflow::PackLoader.load!
+
+      assert_equal previous_workflows, Workflow::Registry.all
     end
 
     test "rejects enabled entrypoints that resolve to the same class before requiring them" do

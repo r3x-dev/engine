@@ -39,11 +39,11 @@ module R3x
         send_start(rid:)
         begin
           yield(self, rid)
-          ping(rid:)
         rescue => e
-          fail(body: e.message, rid:)
+          report_failure(e, rid:)
           raise
         end
+        ping(rid:)
       end
 
       # Send a success ping to Healthchecks.io.
@@ -91,6 +91,12 @@ module R3x
       end
 
       private
+
+      def report_failure(error, rid:)
+        fail(body: error.message, rid:)
+      rescue => reporting_error
+        logger.error "Could not report job failure rid=#{rid} error_class=#{reporting_error.class}"
+      end
 
       def ping_url
         @ping_url ||= File.join(R3x::Env.fetch!(@ping_endpoint_env), @check_uuid)

@@ -44,7 +44,7 @@ function dashboard(tracking = true) {
   })
 
   return {
-    document, button, message, requests, timers, destinations,
+    document, button, message, requests, timers, destinations, tracker,
     get reloads() { return reloads },
     submit() {
       let prevented = false
@@ -73,6 +73,19 @@ test("Run now blocks a duplicate submit and restores the button when navigating 
   assert.equal(app.button.disabled, false)
   assert.equal(app.button.innerHTML, "Run now")
   assert.equal(app.submit(), false)
+})
+
+test("returning again keeps the current label once the original submission has been restored", () => {
+  const app = dashboard(false)
+  app.submit()
+  app.restore()
+  app.button.innerHTML = "Rerun from start"
+  app.restore()
+  assert.equal(app.button.innerHTML, "Rerun from start")
+  assert.equal(app.submit(), false)
+  assert.equal(app.submit(), true)
+  app.restore()
+  assert.equal(app.button.innerHTML, "Rerun from start")
 })
 
 test("the waiting screen follows its exact run and replaces the temporary history entry", async () => {
@@ -107,6 +120,19 @@ test("admission errors and run status changes reload the server-rendered result"
   }
 })
 
+test("a step between sleeping polls refreshes the same run only once its count changes", async () => {
+  const app = dashboard()
+  app.tracker.dataset.r3xRunStatus = "sleeping"
+  app.tracker.dataset.r3xResumptions = "0"
+  for (const resumptions of [0, 1]) {
+    const pending = app.tick()
+    app.respond(resumptions, { status: "sleeping", resumptions })
+    await pending
+    assert.equal(app.reloads, resumptions)
+  }
+  assert.equal(app.timers.size, 0)
+})
+
 test("a hidden tab waits without fetching", async () => {
   const app = dashboard()
   app.document.hidden = true
@@ -125,6 +151,20 @@ test("network errors remain visible and recover on the next status check", async
   app.respond(1, { status: "queued" })
   await retry
   assert.equal(app.message.textContent, "Updates automatically.")
+})
+
+test("a failed check can recover directly to an admitted run without an intermediate reload", async () => {
+  const app = dashboard()
+  const first = app.tick()
+  app.requests[0].resolve({ ok: false, status: 503 })
+  await first
+  assert.match(app.message.textContent, /Retrying/)
+  const retry = app.tick()
+  app.respond(1, { status: "failed", run_url: "/workflow-runs/42" })
+  await retry
+  assert.deepEqual(app.destinations, ["/workflow-runs/42"])
+  assert.equal(app.reloads, 0)
+  assert.equal(app.timers.size, 0)
 })
 
 test("a stalled status check times out and retries", async () => {

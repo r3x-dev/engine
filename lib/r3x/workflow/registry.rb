@@ -23,13 +23,23 @@ module R3x
         MUTEX.synchronize { REGISTRATIONS.values }.sort_by(&:workflow_key)
       end
 
+      def loaded?
+        MUTEX.synchronize { @loaded == true }
+      end
+
       def replace!(workflow_classes)
         registrations = workflow_classes.index_by { |workflow_class| workflow_class.workflow_key.to_s }
-        MUTEX.synchronize { REGISTRATIONS.replace(registrations) }
+        MUTEX.synchronize do
+          REGISTRATIONS.replace(registrations)
+          @loaded = true
+        end
       end
 
       def reset!
-        MUTEX.synchronize { REGISTRATIONS.clear }
+        MUTEX.synchronize do
+          REGISTRATIONS.clear
+          @loaded = false
+        end
       end
     end
   end

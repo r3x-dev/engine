@@ -251,6 +251,7 @@ module R3x
       end
 
       assert_equal [:first], events
+      assert_nil workflow.send(:ctx)
     end
 
     test "perform logs 'Resuming workflow' instead of 'Running workflow' on resumption" do

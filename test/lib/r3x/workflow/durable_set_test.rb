@@ -4,6 +4,23 @@ require "test_helper"
 
 module R3x
   class WorkflowDurableSetTest < ActiveSupport::TestCase
+    test "a duplicate reservation does not extend its lifetime or mark completion" do
+      Rails.stubs(:cache).returns(ActiveSupport::Cache::MemoryStore.new)
+      pending = Workflow::DurableSet.new(workflow_key: "digest", name: :pending, ttl: 1.minute)
+      completed = Workflow::DurableSet.new(workflow_key: "digest", name: :completed)
+
+      freeze_time do
+        assert pending.add?("item")
+        travel 45.seconds
+
+        assert_not pending.add?("item")
+        travel 20.seconds
+
+        assert pending.add?("item")
+        assert_not_includes completed, "item"
+      end
+    end
+
     test "ctx durable_set stores membership across calls" do
       context = R3x::Workflow::Context.new(
         trigger: R3x::TriggerManager::Execution.new(
