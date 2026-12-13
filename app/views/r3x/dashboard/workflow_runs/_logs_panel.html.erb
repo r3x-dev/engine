@@ -1,4 +1,4 @@
-<% refreshable = logs_configured? && %w[finished failed].exclude?(run[:status]) %>
+<% refreshable = logs_configured? && dashboard_tracking?(run.fetch(:status)) %>
 
 <div id="run-logs"
      data-r3x-log-refresh="<%= refreshable %>"

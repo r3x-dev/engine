@@ -132,6 +132,24 @@ module R3x
         assert_equal 0, counts.recent_activity_count(window: 24.hours)
       end
 
+      test "a sleeping continuation counts again when it becomes due" do
+        job = DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], scheduled_at: 2.days.from_now,
+        )
+        job.update!(serialized_params: job.serialized_params.merge("continuation" => { "current" => ["read", 1] }))
+        counts = Workflow::RunCounts.new
+
+        assert_equal 1, counts.recent_activity_count(window: 24.hours)
+        travel 36.hours
+
+        assert_equal 0, counts.recent_activity_count(window: 24.hours)
+        travel 13.hours
+
+        assert_equal job.scheduled_at.to_i, Workflow::Runs.new.find!(job.id).fetch(:recorded_at).to_i
+        assert_equal 1, counts.recent_activity_count(window: 24.hours)
+        assert_equal 0, counts.recent_activity_count(window: 30.minutes)
+      end
+
       test "does not count scheduled resumptions as running" do
         resumed_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,

@@ -196,8 +196,9 @@ together. The worker enqueues the real workflow through Active Job, so its
 callbacks and GoodJob concurrency policy also apply to dashboard runs.
 Run now opens a waiting page and follows that request's workflow run automatically,
 showing its status and optional live logs. Status updates do not depend on the log
-provider. The workflow page keeps request history in technical details and surfaces
-admission errors separately; an admitted request is not a successful workflow run.
+provider. Open a linked ID in **Run requests** to follow that specific run again.
+The workflow page shows admission errors separately. **Admitted** means the
+worker queued the workflow. Open the run to see its result.
 The saved request URL works while the request is retained, even if the last
 manual run expires and the workflow drops out of the catalog.
 Rerun on a failed run starts a **new run from the beginning** with the original
@@ -214,6 +215,11 @@ If cleanup removes the run before the request is acknowledged, replaying
 the request can run the workflow again with the same ID. There is no separate
 permanent receipt. Check workflow history, worker logs and delivery records
 before retrying or submitting a new request after a failure.
+
+GoodJob keeps one run ID across retries and continuations. **Sleeping** includes
+the wait before the first saved step resumes. Recent activity counts each run
+once per window, including a sleeping run becoming due. A future wake-up alone
+does not count.
 
 When [switching from Solid Queue](docs/deployment.md#switching-from-solid-queue),
 use a **fresh PostgreSQL database**. Pause submissions and drain the old queue,

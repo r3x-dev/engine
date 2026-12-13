@@ -319,6 +319,17 @@ module R3x
         assert_equal original_position, file.pos
       end
 
+      test "a failed upload leaves the caller's stream open at its original position" do
+        stub_request(:post, "https://api.example.com/upload").to_return(status: 503)
+        file = StringIO.new("report")
+        file.pos = 3
+
+        assert_raises(HTTPX::HTTPError) { Http.new.upload_file("https://api.example.com/upload", file, filename: "report.txt") }
+
+        assert_not_predicate file, :closed?
+        assert_equal 3, file.pos
+      end
+
       test "upload_file passes headers" do
         stub_request(:post, "https://api.example.com/upload")
           .with(headers: { "Authorization" => "Bearer token123" })

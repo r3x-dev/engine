@@ -1,6 +1,6 @@
 <% title = @workflow_key.titleize %>
 <% content_for :title, title %>
-<% waiting = %w[finished failed].exclude?(@request.status) %>
+<% status = @request.status %>
 <% failure = @request.failure_details %>
 
 <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -22,11 +22,11 @@
 </section>
 
 <section class="panel stack panel-spaced">
-  <% if waiting %>
+  <% if dashboard_tracking?(status) %>
     <div data-r3x-run-tracking-url="<%= workflow_run_request_path(workflow_key: @workflow_key, id: @request.id, format: :json) %>"
-         data-r3x-run-status="<%= @request.status %>">
-      <h3 class="section-title">Waiting for worker</h3>
-      <p>The worker will start your run when it is available. This page will open its status and logs automatically.</p>
+         data-r3x-run-status="<%= status %>">
+      <h3 class="section-title"><%= status == "running" ? "Worker is starting your run" : "Waiting for worker" %></h3>
+      <p>This page will open your run’s status and logs automatically.</p>
       <p class="meta" role="status" data-r3x-run-tracking-message>Updates automatically.</p>
     </div>
     <noscript><p>Refresh this page to check whether your run has started.</p></noscript>

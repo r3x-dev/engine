@@ -14,12 +14,11 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function dashboard(status = "sleeping", refreshable = true) {
+function dashboard(status = "sleeping", refreshable = true, selected = "30s", storageAvailable = true) {
   const timers = new Map()
   const requests = []
   let nextTimer = 0
   let listener
-  let selected = "30s"
   let reloads = 0
   let currentPanel = makePanel(status, refreshable)
 
@@ -48,8 +47,14 @@ function dashboard(status = "sleeping", refreshable = true) {
     addEventListener: (_, callback) => { listener = callback }
   }
   const localStorage = {
-    getItem: () => selected,
-    setItem: (_, value) => { selected = value }
+    getItem() {
+      if (!storageAvailable) throw new Error("storage blocked")
+      return selected
+    },
+    setItem(_, value) {
+      if (!storageAvailable) throw new Error("storage blocked")
+      selected = value
+    }
   }
   vm.runInNewContext(script, {
     document,
@@ -85,6 +90,15 @@ function dashboard(status = "sleeping", refreshable = true) {
   }
 }
 
+test("the stored preference determines the initial controls and timer", () => {
+  for (const [stored, value, delay] of [["off", "off", null], ["on", "5s", 5000], ["invalid", "30s", 30000], ["5m", "5m", 300000]]) {
+    const app = dashboard("running", true, stored)
+    assert.equal(app.panel.elements.select.value, value)
+    assert.equal(app.panel.elements.status.textContent, delay ? "Live" : "Paused")
+    assert.deepEqual([...app.timers.values()].map(timer => timer.delay), delay ? [delay] : [])
+  }
+})
+
 for (const status of ["sleeping", "scheduled", "blocked"]) {
   test(`${status} schedules and continues polling`, async () => {
     const app = dashboard(status)
@@ -119,11 +133,28 @@ test("interval changes while a request is pending do not start another request",
   app.change("5s")
   app.change("1m")
   assert.equal(app.requests.length, 1)
+  assert.equal(app.panel.elements.status.textContent, "Refreshing")
+  assert.equal(app.panel.elements.indicator.dataset.state, "refreshing")
 
   app.respond(0)
   await pending
   assert.equal(app.timers.size, 1)
   assert.equal([...app.timers.values()][0].delay, 60000)
+})
+
+test("when storage is blocked, pause and interval choices still apply to this page", async () => {
+  const app = dashboard("running", true, null, false)
+  assert.equal(app.panel.elements.select.value, "30s")
+  app.change("off")
+  assert.equal(app.panel.elements.status.textContent, "Paused")
+  assert.equal(app.timers.size, 0)
+  assert.equal(app.requests.length, 0)
+
+  app.change("5s")
+  app.respond(0, "running")
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(app.panel.elements.select.value, "5s")
+  assert.deepEqual([...app.timers.values()].map(timer => timer.delay), [5000])
 })
 
 test("turning polling off lets the pending request finish without restarting", async () => {

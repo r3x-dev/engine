@@ -894,6 +894,7 @@
         }
         let timeoutId
         let refreshing = false
+        let unsavedOption
 
         const panel = () => document.getElementById("run-logs")
 
@@ -905,16 +906,19 @@
 
         const currentOption = () => {
           try {
-            return normalizeOption(localStorage.getItem(storageKey))
+            return unsavedOption ?? normalizeOption(localStorage.getItem(storageKey))
           } catch (_) {
             return defaultOption
           }
         }
 
         const setOption = (value) => {
+          const option = normalizeOption(value)
           try {
-            localStorage.setItem(storageKey, normalizeOption(value))
+            localStorage.setItem(storageKey, option)
+            unsavedOption = undefined
           } catch (_) {
+            unsavedOption = option
           }
         }
 
@@ -924,7 +928,9 @@
 
         const refreshInterval = () => intervalByOption[currentOption()]
 
-        const setStatus = (message) => {
+        const setStatus = (state, message) => {
+          const indicator = panel()?.querySelector("[data-r3x-log-live-indicator]")
+          if (indicator) indicator.dataset.state = state
           const status = panel()?.querySelector("[data-r3x-log-refresh-status]")
           if (status) status.textContent = message
         }
@@ -937,14 +943,7 @@
           label.textContent = `Last updated ${latestTime}`
         }
 
-        const setLiveState = (state) => {
-          const indicator = panel()?.querySelector("[data-r3x-log-live-indicator]")
-          if (!indicator) return
-
-          indicator.dataset.state = state
-        }
-
-        const syncControls = () => {
+        const syncControls = (retrying = false) => {
           const currentPanel = panel()
           const select = currentPanel?.querySelector("[data-r3x-log-refresh-select]")
           if (!select) return
@@ -952,24 +951,13 @@
           const option = currentOption()
           select.value = option
           select.disabled = !refreshable(currentPanel)
-
-          if (!refreshable(currentPanel)) {
-            setLiveState("paused")
-            setLastUpdated()
-            setStatus("Finished")
-            return
-          }
-
-          if (option === "off") {
-            setLiveState("paused")
-            setLastUpdated()
-            setStatus("Paused")
-            return
-          }
-
-          setLiveState("idle")
           setLastUpdated()
-          setStatus("Live")
+
+          if (select.disabled) return setStatus("paused", "Finished")
+          if (option === "off") return setStatus("paused", "Paused")
+          if (refreshing) return setStatus("refreshing", "Refreshing")
+          if (retrying) return setStatus("paused", "Retrying")
+          setStatus("idle", "Live")
         }
 
         const stop = () => {
@@ -993,7 +981,6 @@
           if (refreshing || !refreshable(currentPanel) || !refreshInterval()) return
 
           if (document.hidden) {
-            setLiveState("idle")
             schedule()
             return
           }
@@ -1002,9 +989,9 @@
           const controller = new AbortController()
           const requestTimeout = setTimeout(() => controller.abort(), 30000)
 
+          let retrying = false
           refreshing = true
-          setLiveState("refreshing")
-          setStatus("Refreshing")
+          syncControls()
 
           try {
             const response = await fetch(currentPanel.dataset.r3xLogRefreshUrl, {
@@ -1018,29 +1005,19 @@
             if (!response.ok) throw new Error(`Refresh failed: ${response.status}`)
 
             currentPanel.outerHTML = await response.text()
-            syncControls()
-
-            const newPanel = panel()
-            const newStatus = newPanel?.dataset.r3xRunStatus
-
-            if (oldStatus !== newStatus) {
+            if (oldStatus !== panel()?.dataset.r3xRunStatus) {
               window.location.reload()
               return
             }
-
-            if (refreshable(newPanel)) {
-              schedule()
-            }
           } catch (_) {
-            if (refreshInterval()) {
-              setLiveState("paused")
-              setStatus("Retrying")
-            }
-            schedule()
+            retrying = true
           } finally {
             clearTimeout(requestTimeout)
             refreshing = false
           }
+
+          syncControls(retrying)
+          schedule()
         }
 
         document.addEventListener("change", (event) => {

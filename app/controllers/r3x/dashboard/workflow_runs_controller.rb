@@ -16,7 +16,7 @@ module R3x
 
         respond_to do |format|
           format.html { @logs = Logs.run_logs(@run) if Logs.enabled? }
-          format.json { render json: { status: @run.fetch(:status) } }
+          format.json { render json: @run.slice(:status, :resumptions) }
         end
       end
 

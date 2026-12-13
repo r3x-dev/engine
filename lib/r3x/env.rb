@@ -83,19 +83,14 @@ module R3x
 
       Rails.logger.info("Loading secrets from Vault: #{path}")
       secrets = R3x::Client::HashiCorpVault.read(path)
-      loaded = {}
-
-      secrets.each do |key, value|
-        if key.start_with?(INTERNAL_PREFIX)
-          raise "Vault secret key '#{key}' starts with reserved prefix '#{INTERNAL_PREFIX}'"
-        end
-
-        ENV[key] = value.to_s
-        loaded[key] = true
+      reserved_key = secrets.each_key.find { |key| key.start_with?(INTERNAL_PREFIX) }
+      if reserved_key
+        raise "Vault secret key '#{reserved_key}' starts with reserved prefix '#{INTERNAL_PREFIX}'"
       end
 
-      Rails.logger.info("Loaded #{loaded.size} secrets from Vault")
-      loaded
+      ENV.update(secrets.transform_values(&:to_s))
+      Rails.logger.info("Loaded #{secrets.size} secrets from Vault")
+      secrets.transform_values { true }
     end
   end
 end
