@@ -164,6 +164,31 @@ module R3x
         assert_requested request, times: 1
       end
 
+      [Net::ReadTimeout, Errno::ECONNREFUSED].each do |failure|
+        test "translates #{failure} after RubyLLM handles the transport failure" do
+          request = gemini_request.to_raise(failure)
+          llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST", max_retries: 0)
+
+          error = assert_raises(Llm::TransientError) do
+            llm.message(model: "gemini-flash-latest", prompt: "hello")
+          end
+
+          assert_instance_of RubyLLM::ConnectionError, error.cause
+          assert_requested request, times: 1
+        end
+      end
+
+      test "does not translate certificate verification failures into transient errors" do
+        request = gemini_request.to_raise(OpenSSL::SSL::SSLError.new("certificate verify failed"))
+        llm = Llm.new(api_key_env: "GEMINI_API_KEY_R3X_TEST", max_retries: 0)
+
+        assert_raises(RubyLLM::ConnectionError) do
+          llm.message(model: "gemini-flash-latest", prompt: "hello")
+        end
+
+        assert_requested request, times: 1
+      end
+
       test "does not translate permanent provider errors" do
         request = gemini_request
           .to_return_json(status: 400, body: { error: { code: 400, message: "bad request", status: "INVALID_ARGUMENT" } })
