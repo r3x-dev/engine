@@ -18,7 +18,7 @@ module R3x
         end
 
         def workflow_keys
-          @workflow_keys ||= (recurring_tasks_by_workflow_key.keys | observed_class_names_to_keys.values).sort
+          @workflow_keys ||= class_names_to_keys.values.uniq.sort
         end
 
         def recurring_tasks_for(workflow_key)
@@ -30,14 +30,14 @@ module R3x
         end
 
         def class_names_to_keys
-          @class_names_to_keys ||= recurring_task_class_names_to_keys.merge(observed_class_names_to_keys)
-        end
-
-        # A retained request can outlive the last run of a manual-only workflow.
-        def workflow_key_for(class_name)
-          return unless class_name.to_s.start_with?("Workflows::")
-
-          class_name.demodulize.underscore
+          @class_names_to_keys ||= begin
+            mapping = ::Dashboard::Schedules.all.to_h { |task| [task.class_name, task.workflow_key] }
+            ::Dashboard::Run.direct_workflows.distinct.pluck(:job_class).each do |class_name|
+              key = ::Dashboard::Run.key_from_class_name(class_name)
+              mapping[class_name] ||= key if key.present?
+            end
+            mapping
+          end
         end
 
         private
@@ -55,29 +55,12 @@ module R3x
           @recurring_tasks_by_workflow_key ||= ::Dashboard::Schedules.all.group_by(&:workflow_key)
         end
 
-        def recurring_task_class_names_to_keys
-          @recurring_task_class_names_to_keys ||= ::Dashboard::Schedules.all.to_h { |task| [task.class_name, task.workflow_key] }
-        end
-
         def class_names_by_workflow_key
           @class_names_by_workflow_key ||= class_names_to_keys.each_with_object(
             Hash.new { |hash, key| hash[key] = [] },
           ) do |(class_name, workflow_key), mapping|
             mapping[workflow_key] << class_name
           end
-        end
-
-        def observed_class_names_to_keys
-          @observed_class_names_to_keys ||= ::Dashboard::Run
-            .direct_workflows
-            .distinct
-            .pluck(:job_class)
-            .each_with_object({}) do |class_name, mapping|
-              workflow_key = workflow_key_for(class_name)
-              next if workflow_key.blank?
-
-              mapping[class_name] = workflow_key
-            end
         end
       end
     end

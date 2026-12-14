@@ -36,19 +36,46 @@ class DashboardSchedulesTest < ActionDispatch::IntegrationTest
     assert_requested request, times: 2
   end
 
-  test "valid workflow names with non-ASCII characters survive the round trip" do
-    stub_request(:get, URL).to_return_json(body: [task.merge(class_name: "Workflows::Café", key: "workflow:café:schedule:daily")])
+  test "Unicode class names and declared keys with a plus sign survive the round trip" do
+    stub_request(:get, URL).to_return_json(body: [task.merge(class_name: "Workflows::Café", key: "workflow:café+ops:schedule:daily")])
 
-    get "/workflows/caf%C3%A9"
+    get "/workflows/caf%C3%A9%2Bops"
 
     assert_response :success
     assert_includes response.body, "0 7 * * * UTC"
   end
 
+  test "a renamed workflow keeps its schedule key and tracks requests by the recorded class" do
+    schedule = task.merge(class_name: "Workflows::LegacyClock")
+    probe = stub_request(:get, URL).to_return_json(body: [schedule])
+
+    post "/workflows/clock/runs"
+
+    assert_response :see_other
+    request_url = response.location
+    get request_url
+
+    assert_response :success
+    assert_select 'a[href="/workflows/clock"]', text: "Back to workflow"
+    get "#{request_url}.json"
+
+    assert_response :success
+    assert_requested probe, times: 2
+
+    run = DashboardJobRows.create_job!(job_class_name: schedule.fetch(:class_name), arguments: ["schedule:daily"])
+    get "/workflows/clock"
+
+    assert_select "a[href=?]", "/workflow-runs/#{run.id}"
+    assert_select "a[href=?]", URI(request_url).path
+    get "/workflow-runs/#{run.id}"
+
+    assert_select 'a[href="/workflows/clock"]', text: "Clock"
+  end
+
   test "an outage keeps history visible and hides Run now" do
     failed = DashboardJobRows.create_job!(job_class_name: "Workflows::Clock", arguments: [], queue_name: "legacy",
       finished_at: 1.minute.ago, created_at: 2.minutes.ago, error: "broken")
-    stub_request(:get, URL).to_timeout
+    stub_request(:get, URL).to_raise(Errno::ECONNRESET).then.to_raise(OpenSSL::SSL::SSLError)
 
     get "/workflows"
 
@@ -62,6 +89,19 @@ class DashboardSchedulesTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "a[href=?]", "/workflow-runs/#{failed.id}"
+  end
+
+  test "a failed rerun admission shows the warning even when the class name differs from the workflow key" do
+    failed = DashboardJobRows.create_job!(job_class_name: "Workflows::LegacyClock", arguments: ["schedule:daily"],
+      finished_at: 1.minute.ago, created_at: 2.minutes.ago, error: "broken")
+    probe = stub_request(:get, URL).to_return_json(body: [task.merge(class_name: failed.job_class)])
+    GoodJob::Job.stubs(:enqueue).raises(ActiveRecord::StatementInvalid, "queue storage unavailable")
+
+    post "/workflow-runs/#{failed.id}/rerun"
+
+    assert_response :internal_server_error
+    assert_select "[role=alert]", text: /Could not confirm the run request/
+    assert_not_requested probe
   end
 
   test "status and log polling and rerun do not contact the scheduler" do
@@ -90,7 +130,7 @@ class DashboardSchedulesTest < ActionDispatch::IntegrationTest
   test "a stale form cannot submit to a historical queue when the scheduler goes offline" do
     DashboardJobRows.create_job!(job_class_name: "Workflows::Clock", arguments: [], queue_name: "legacy",
       finished_at: 1.minute.ago, created_at: 2.minutes.ago)
-    stub_request(:get, URL).to_return(status: 503).times(2).then.to_return_json(body: [task.merge(queue_name: "current")])
+    stub_request(:get, URL).to_raise(Errno::ECONNRESET).then.to_return(status: 503).then.to_return_json(body: [task.merge(queue_name: "current")])
 
     assert_no_difference -> { Dashboard::EnqueueRequest.admissions.count } do
       post "/workflows/clock/runs"
@@ -129,13 +169,27 @@ class DashboardSchedulesTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Schedules unavailable"
   end
 
+  test "an invalid class cannot create an admission" do
+    ["Workflows::::", "Workflows::clock"].each do |class_name|
+      stub_request(:get, URL).to_return_json(body: [task.merge(class_name:)])
+
+      assert_no_difference -> { Dashboard::EnqueueRequest.admissions.count } do
+        post "/workflows/clock/runs"
+
+        assert_response :service_unavailable
+      end
+    end
+  end
+
   test "invalid schedule responses do not leak partial results into the catalog" do
     [
       { key: "workflow:clock:schedule:daily" },
       task.merge(key: "workflow:clock: "),
       task.merge(key: "workflow:../clock:schedule:daily"),
       task.merge(class_name: "CleanupJob"),
-      task.merge(class_name: "Workflows::Other"),
+      task.merge(key: "workflow:clock:schedule:weekly", class_name: "Workflows::Other"),
+      task.merge(key: "workflow:other:schedule:daily"),
+      task.merge(queue_name: "conflicting"),
       task.merge(queue_name: " "),
       task.merge(schedule: "bad cron"),
     ].each do |invalid|

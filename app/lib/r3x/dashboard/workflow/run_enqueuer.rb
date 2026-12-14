@@ -4,6 +4,8 @@ module R3x
   module Dashboard
     module Workflow
       class RunEnqueuer
+        attr_reader :request_workflow_key
+
         def initialize(workflow_key:, trigger_key:)
           @workflow_key = workflow_key.to_s
           @trigger_key = trigger_key.presence&.to_s
@@ -23,6 +25,7 @@ module R3x
           end
 
           target = task || last_run || raise(KeyError, "Unknown workflow '#{workflow_key}'")
+          @request_workflow_key = ::Dashboard::Run.key_from_class_name(target.class_name)
           ::Dashboard::Run.enqueue_direct!(
             class_name: target.class_name,
             arguments: trigger_key ? task.arguments : [],

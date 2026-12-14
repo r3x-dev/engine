@@ -7,16 +7,14 @@ module R3x
         "blocked"   => "warn",
         "failed"    => "danger",
         "finished"  => "ok",
-        "healthy"   => "ok",
-        "idle"      => "muted",
         "queued"    => "info",
         "running"   => "info",
         "scheduled" => "info",
         "sleeping"  => "info",
       }.freeze
 
-      def dashboard_health_label(health)
-        health.fetch(:label)
+      def dashboard_outcome_window
+        distance_of_time_in_words(::Dashboard::Run.outcome_window)
       end
 
       def dashboard_status_label(status)
@@ -47,22 +45,44 @@ module R3x
         )
       end
 
-      def dashboard_health_pill(health)
-        dashboard_pill(
-          dashboard_health_label(health),
-          dashboard_tone_for(health[:status]),
-          title: health[:detail].present? ? dashboard_error_summary(health[:detail]) : nil,
-        )
+      def dashboard_result_link(run)
+        return tag.span("No result", class: "muted") unless run
+
+        failed = run.fetch(:status) == "failed"
+        title = dashboard_error_summary(run[:error]) if run[:error].present?
+        link_to workflow_run_path(run.fetch(:job_id)), class: "run-summary #{run.fetch(:status)}", title: do
+          label = failed ? dashboard_icon_label(:failure, "Failed") : dashboard_icon_label(:success, "Succeeded")
+          safe_join([label, dashboard_summary_time(run.fetch(:recorded_at))], " ")
+        end
       end
 
-      def dashboard_next_trigger(time)
+      def dashboard_current_run(workflow)
+        run = workflow.fetch(:current)
+        return tag.span("—", class: "muted", title: "No unfinished runs") unless run
+
+        status = run.fetch(:status)
+        icon = { "running" => :launch, "sleeping" => :sleep }.fetch(status, :history)
+        wake_up = status == "sleeping" && run[:scheduled_at]&.future?
+        parts = [dashboard_icon_label(icon, wake_up ? "Sleeping until" : dashboard_status_label(status))]
+        parts << dashboard_summary_time(run.fetch(:scheduled_at)) if wake_up || status == "scheduled"
+        others = workflow.fetch(:unfinished_count) - 1
+        parts << tag.span("+#{others}", title: pluralize(others, "other unfinished run")) if others.positive?
+
+        link_to safe_join(parts, " "), workflow_run_path(run.fetch(:job_id)), class: "run-summary #{status}"
+      end
+
+      def dashboard_summary_time(time)
+        local = dashboard_display_time(time)
+        format = local.to_date == local.time_zone.today ? "%H:%M" : "%d %b %H:%M"
+        time_tag(local, local.strftime(format), datetime: local.iso8601, title: dashboard_timestamp_text(local))
+      end
+
+      def dashboard_next_trigger(time, compact: false)
         return "Unavailable" if ::Dashboard::Schedules.unavailable
 
-        dashboard_optional_timestamp(time, fallback: "Manual only")
-      end
+        return "Manual only" unless time
 
-      def dashboard_optional_timestamp(time, fallback:)
-        time.present? ? dashboard_timestamp(time) : fallback
+        compact ? dashboard_summary_time(time) : dashboard_timestamp(time)
       end
 
       def dashboard_timestamp(time)
@@ -189,9 +209,12 @@ module R3x
       def dashboard_icon(name)
         icon_name, variant = {
           alert: ["exclamation-triangle", :outline],
+          failure: ["x-circle", :outline],
           history: ["clock", :outline],
           launch: ["play", :solid],
           logs: ["document-text", :outline],
+          sleep: ["moon", :outline],
+          success: ["check", :outline],
           workflow: ["queue-list", :outline],
         }.fetch(name)
 

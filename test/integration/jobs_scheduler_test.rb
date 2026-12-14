@@ -81,7 +81,7 @@ class JobsSchedulerTest < ActiveSupport::TestCase
       process = Process.detach(pid)
       begin
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30
-        until occurrences(key).any? && occurrences("retained").size > previous_count && scheduler_active?
+        until occurrences(key).any? && occurrences("retained").size > previous_count && scheduler_active? && probe_listening?(port)
           flunk File.read(log) if !process.alive? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
 
           sleep 0.1
@@ -97,6 +97,12 @@ class JobsSchedulerTest < ActiveSupport::TestCase
 
       assert_predicate process.value, :success?, File.read(log)
     end
+  end
+
+  def probe_listening?(port)
+    TCPSocket.open("127.0.0.1", port) { true }
+  rescue Errno::ECONNREFUSED
+    false
   end
 
   def check_schedules(port, key)

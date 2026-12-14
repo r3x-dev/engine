@@ -5,9 +5,7 @@ module R3x
     class WorkflowRunRequestsController < ApplicationController
       def show
         @request = ::Dashboard::EnqueueRequest.admissions.includes(:waiting_claim).find(params[:id])
-        catalog = Workflow::Catalog.new
-        @workflow_key = catalog.workflow_key_for(@request.workflow_class_name)
-        raise ActiveRecord::RecordNotFound unless @workflow_key == params[:workflow_key]
+        raise ActiveRecord::RecordNotFound unless @request.workflow_key == params[:workflow_key]
 
         run = @request.workflow_run
 
@@ -15,8 +13,9 @@ module R3x
           format.html do
             if run
               redirect_to workflow_run_path(run.id)
-            elsif catalog.workflow_keys.include?(@workflow_key)
-              @workflow_path = workflow_path(@workflow_key)
+            else
+              @workflow_key = Workflow::Catalog.new.class_names_to_keys[@request.workflow_class_name]
+              @workflow_path = workflow_path(@workflow_key) if @workflow_key
             end
           end
           format.json do

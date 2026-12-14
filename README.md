@@ -181,8 +181,30 @@ generation, SQL queries, and log reads. Existing project instructions and valida
 The default web surface is server-rendered and intentionally small:
 
 - `/` shows the workflow overview and recent runtime state
-- `/workflows` shows schedules and workflow health from recent runs
+- `/workflows` shows each workflow’s last completed result, unfinished runs and next trigger
 - `/workflow-runs` shows recent runs inside the GoodJob retention window
+
+**Now** links to one unfinished run per workflow. The first matching rule wins.
+
+1. A running job. If a worker stops unexpectedly, its job stops counting as
+   running once GoodJob releases the lock.
+2. A job ready to run, including a sleeping job whose wake-up time has arrived.
+3. The next scheduled start or wake-up, whichever comes first.
+4. A job blocked by a concurrency limit.
+
+Ties favor the most recent activity. **+2** means two other runs are unfinished.
+**Sleeping until** shows when an existing run can resume. **Next trigger**
+shows when a new run is scheduled to start.
+
+Sorting by **Now** uses the selected run’s recorded activity time. This
+selection leaves run history and the defaults for **Run now** unchanged.
+
+**Needs attention** lists workflows whose **Last result** was a failure.
+Starting another run leaves the alert visible until a run succeeds or the
+result expires. Results use the same time window for failures and successes,
+based on GoodJob’s configured cleanup age for successful jobs. Older failures
+remain in history without becoming active alerts when successful runs expire.
+**No result** means no completed run was found in that window.
 
 The dashboard combines recorded runs with the schedules loaded by GoodJob.
 Combined Puma reads them locally. In a split deployment, web reads the

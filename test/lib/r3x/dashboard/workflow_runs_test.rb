@@ -127,7 +127,7 @@ module R3x
           updated_at: 2.minutes.ago,
         )
         claimed_at = 2.minutes.ago
-        job.update!(performed_at: claimed_at)
+        job.update!(DashboardJobRows.running_at(claimed_at))
 
         run = Workflow::Runs.new.all.find { |entry| entry[:job_id] == job.id }
 

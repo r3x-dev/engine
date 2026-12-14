@@ -12,7 +12,7 @@ module R3x
       end
 
       def show
-        @run = Workflow::Runs.new.find!(params[:id])
+        @run = Workflow::Runs.new.find!(params[:id], with_schedule: request.format.html?)
 
         respond_to do |format|
           format.html { @logs = Logs.run_logs(@run) if Logs.enabled? }
@@ -21,11 +21,14 @@ module R3x
       end
 
       def create
-        request_id = Workflow::RunEnqueuer.new(workflow_key: params[:workflow_key], trigger_key: params[:trigger_key]).enqueue!
+        enqueuer = Workflow::RunEnqueuer.new(workflow_key: params[:workflow_key], trigger_key: params[:trigger_key])
+        request_id = enqueuer.enqueue!
 
-        redirect_to workflow_run_request_path(workflow_key: params[:workflow_key], id: request_id), status: :see_other
+        redirect_to workflow_run_request_path(workflow_key: enqueuer.request_workflow_key, id: request_id), status: :see_other
       rescue ::Dashboard::Run::EnqueueError
-        render_enqueue_failure(params[:workflow_key])
+        @enqueue_failed = true
+        load_workflow_show(params[:workflow_key])
+        render "r3x/dashboard/workflows/show", status: :internal_server_error
       end
 
       def rerun
@@ -35,15 +38,7 @@ module R3x
 
         redirect_to workflow_run_request_path(workflow_key:, id: request_id), status: :see_other
       rescue ::Dashboard::Run::EnqueueError
-        render_enqueue_failure(workflow_key)
-      end
-
-      private
-
-      def render_enqueue_failure(workflow_key)
-        @enqueue_failed = true
-        load_workflow_show(workflow_key)
-        render "r3x/dashboard/workflows/show", status: :internal_server_error
+        render :rerun, status: :internal_server_error
       end
     end
   end

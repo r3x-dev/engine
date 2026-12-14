@@ -30,20 +30,13 @@
 <section class="panel">
   <div class="stats">
     <div class="stat">
-      <span class="label">Last run</span>
-      <% if @workflow[:last_run].present? %>
-        <strong>
-          <%= dashboard_status_pill(@workflow[:last_run][:status], error: @workflow[:last_run][:error]) %>
-        </strong>
-        <span class="meta"><%= dashboard_timestamp(@workflow[:last_run][:recorded_at]) %></span>
-      <% else %>
-        <strong>No runs yet</strong>
-      <% end %>
+      <span class="label">Last result · <%= dashboard_outcome_window %></span>
+      <%= dashboard_result_link(@workflow[:outcome]) %>
     </div>
 
     <div class="stat">
-      <span class="label">Last seen</span>
-      <strong><%= dashboard_optional_timestamp(@workflow[:last_seen_at], fallback: "Never") %></strong>
+      <span class="label">Now</span>
+      <%= dashboard_current_run(@workflow) %>
     </div>
 
     <div class="stat">
@@ -138,7 +131,7 @@
           <tbody>
             <% @enqueue_requests.each do |request| %>
               <tr>
-                <td><code><%= link_to request.id, workflow_run_request_path(workflow_key: @workflow.fetch(:workflow_key), id: request.id) %></code></td>
+                <td><code><%= link_to request.id, workflow_run_request_path(workflow_key: request.workflow_key, id: request.id) %></code></td>
                 <td><%= dashboard_timestamp(request.created_at) %></td>
                 <td><%= request.status == "finished" ? "Admitted" : request.status.humanize %></td>
               </tr>

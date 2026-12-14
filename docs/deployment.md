@@ -227,6 +227,12 @@ each nameserver. An absolute service name ending in a dot avoids DNS search
 suffixes. The HTTP request has its own one-second timeout. An empty array
 is valid.
 
+The workflow key in each cron entry identifies the workflow even when the
+class name changes. The scheduler is authoritative for that mapping. Web
+rejects duplicate trigger keys and conflicting class mappings. Run request
+URLs use the recorded class name so polling still works without the scheduler.
+During an outage, history groups runs by their recorded class names.
+
 When web cannot load a valid schedule, the dashboard shows a warning and
 recorded workflows. Run now returns HTTP 503 until the scheduler responds
 again. A workflow with no retained run is visible only while its schedule is

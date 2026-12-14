@@ -8,7 +8,7 @@ module R3x
       class Summaries
         DEFAULT_SORT = "health".freeze
         DEFAULT_DIRECTIONS = { "workflow" => "asc", "health" => "asc", "next_trigger" => "asc", "last_run" => "desc" }.freeze
-        HEALTH_SORT_ORDER = %w[failed healthy idle].freeze
+        HEALTH_SORT_ORDER = ["failed", "finished", nil].freeze
 
         attr_reader :direction, :sort
 
@@ -51,16 +51,21 @@ module R3x
 
         def build_summary(workflow_key)
           recurring_tasks = catalog.recurring_tasks_for(workflow_key)
+          runs = candidates_by_workflow.fetch(workflow_key.to_s, [])
+          completed, unfinished = runs.partition(&:finished_at)
+          last_run = runs.max_by { |run| [run.recorded_at, run.id] }
+          outcome = completed.max_by { |run| [run.finished_at, run.id] }
+          current_runs = unfinished.select { |run| run.current_rank == 1 }
+          current = current_runs.first
           trigger_entries = recurring_tasks.sort_by(&:trigger_key).map { |task| build_trigger_entry(task) }
-          last_run = latest_run_for(workflow_key)
-          last_run_summary = last_run && build_run_summary(last_run, workflow_key)
           class_name = recurring_tasks.first&.class_name || last_run&.class_name
 
           {
             class_name:,
-            health: health_for(last_run: last_run_summary),
-            last_seen_at: last_run_summary&.fetch(:recorded_at),
-            last_run: last_run_summary,
+            last_run: last_run && Workflow::LogicalRun.new(job: last_run, workflow_key:).summary,
+            outcome: outcome_summary(outcome, workflow_key),
+            current: current && Workflow::LogicalRun.new(job: current, workflow_key:).summary,
+            unfinished_count: current_runs.sum(&:group_size),
             next_trigger_at: trigger_entries.filter_map { |entry| entry[:next_trigger_at] }.min,
             run_now_available: class_name.present? && !::Dashboard::Schedules.unavailable,
             title: workflow_key.titleize,
@@ -68,10 +73,6 @@ module R3x
             trigger_entries:,
             workflow_key:,
           }
-        end
-
-        def build_run_summary(run, workflow_key)
-          Workflow::LogicalRun.new(job: run, workflow_key:).summary(include_error_details: true)
         end
 
         def compare_workflows(left, right)
@@ -83,7 +84,7 @@ module R3x
           when "next_trigger"
             compare_time(left[:next_trigger_at], right[:next_trigger_at], direction:)
           when "last_run"
-            compare_time(left.dig(:last_run, :recorded_at), right.dig(:last_run, :recorded_at), direction:)
+            compare_time(left.dig(:current, :recorded_at), right.dig(:current, :recorded_at), direction:)
           else
             raise ArgumentError, "Unsupported workflow sort: #{sort}"
           end
@@ -95,13 +96,13 @@ module R3x
 
         def compare_health(left, right)
           comparison = compare_numbers(
-            health_rank(left.dig(:health, :status)),
-            health_rank(right.dig(:health, :status)),
+            health_rank(left.dig(:outcome, :status)),
+            health_rank(right.dig(:outcome, :status)),
             direction:,
           )
           return comparison unless comparison.zero?
 
-          comparison = compare_time(left[:last_seen_at], right[:last_seen_at], direction: "desc")
+          comparison = compare_time(left.dig(:outcome, :recorded_at), right.dig(:outcome, :recorded_at), direction: "desc")
           return comparison unless comparison.zero?
 
           compare_text(left[:title], right[:title], direction: "asc")
@@ -127,7 +128,7 @@ module R3x
         end
 
         def health_rank(status)
-          HEALTH_SORT_ORDER.index(status.to_s) || HEALTH_SORT_ORDER.length
+          HEALTH_SORT_ORDER.index(status) || HEALTH_SORT_ORDER.length
         end
 
         def build_trigger_entry(task)
@@ -138,13 +139,6 @@ module R3x
             queue_name: task.queue_name,
             unique_key: task.trigger_key,
           }
-        end
-
-        def health_for(last_run:)
-          return { status: "idle", label: "No runs yet", detail: nil } unless last_run
-          return { status: "failed", label: "Last run failed", detail: last_run.fetch(:error) } if last_run.fetch(:status) == "failed"
-
-          { status: "healthy", label: "Healthy", detail: nil }
         end
 
         def next_trigger_at_for(recurring_task)
@@ -160,31 +154,17 @@ module R3x
           @catalog ||= Workflow::Catalog.new
         end
 
-        def latest_run_for(workflow_key)
-          latest_runs_by_workflow_key[workflow_key.to_s]
-        end
-
-        def latest_runs_by_workflow_key
-          @latest_runs_by_workflow_key ||= latest_visible_runs.each_with_object({}) do |run, latest_runs|
-            workflow_key = catalog.class_names_to_keys[run.class_name]
-            next if workflow_key.blank?
-
-            latest_run = latest_runs[workflow_key]
-            latest_runs[workflow_key] = run if latest_run.blank? || compare_latest_runs(run, latest_run).positive?
+        def candidates_by_workflow
+          @candidates_by_workflow ||= ::Dashboard::Run.summary_candidates(class_names: catalog.class_names_to_keys.keys).group_by do |run|
+            catalog.class_names_to_keys.fetch(run.class_name)
           end
         end
 
-        def latest_visible_runs
-          ::Dashboard::Run.latest_activity_candidates(class_names: catalog.class_names_to_keys.keys)
-        end
+        def outcome_summary(run, workflow_key)
+          @outcome_cutoff ||= ::Dashboard::Run.outcome_window.ago
+          return unless run && run.finished_at > @outcome_cutoff
 
-        def compare_latest_runs(left, right)
-          left_time = left.recorded_at || left.created_at || Time.zone.at(0)
-          right_time = right.recorded_at || right.created_at || Time.zone.at(0)
-          comparison = left_time <=> right_time
-          return comparison unless comparison.zero?
-
-          left.id <=> right.id
+          Workflow::LogicalRun.new(job: run, workflow_key:).summary(include_error_details: true)
         end
       end
     end

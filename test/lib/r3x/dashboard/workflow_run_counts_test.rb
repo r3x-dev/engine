@@ -80,7 +80,7 @@ module R3x
           created_at: 6.hours.ago,
           updated_at: 5.hours.ago,
         )
-        running_job.update!(performed_at: 20.minutes.ago)
+        running_job.update!(DashboardJobRows.running_at(20.minutes.ago))
 
         queued_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -173,7 +173,7 @@ module R3x
           created_at: 2.hours.ago,
           updated_at: 2.hours.ago,
         )
-        running_job.update!(performed_at: 2.hours.ago)
+        running_job.update!(DashboardJobRows.running_at(2.hours.ago))
 
         sleeping_job = DashboardJobRows.create_job!(
           job_class_name: WORKFLOW_JOB_CLASS_NAME,
