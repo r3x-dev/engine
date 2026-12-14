@@ -50,7 +50,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     attributes_by_status = {
       "failed"    => { finished_at: times.fetch("failed"), error: "boom" },
       "finished"  => { finished_at: times.fetch("finished") },
-      "running"   => { performed_at: times.fetch("running") },
+      "running"   => DashboardJobRows.running_at(times.fetch("running")),
       "queued"    => { scheduled_at: times.fetch("queued"), error: "Previous attempt" },
       "blocked"   => { updated_at: times.fetch("blocked") },
       "sleeping"  => { updated_at: times.fetch("sleeping"), scheduled_at: 20.minutes.from_now },

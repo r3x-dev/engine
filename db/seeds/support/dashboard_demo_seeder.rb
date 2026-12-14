@@ -161,6 +161,8 @@ module Seeds
         updated_at: definition.fetch(:updated_at),
         scheduled_at: definition[:scheduled_at] || (2.days.from_now if definition[:claimed_at]),
         performed_at: definition[:claimed_at],
+        locked_at: definition[:claimed_at],
+        locked_by_id: (SecureRandom.uuid if definition[:claimed_at]),
         finished_at: definition[:finished_at] || definition[:failed_at],
         error: definition[:error],
       )

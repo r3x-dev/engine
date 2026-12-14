@@ -29,6 +29,10 @@ module DashboardJobRows
     )
   end
 
+  def running_at(time)
+    { performed_at: time, locked_at: time, locked_by_id: SecureRandom.uuid }
+  end
+
   def fail_job!(job_id:, error:, created_at: Time.current)
     error = error.to_json if error.is_a?(Hash)
     GoodJob::Job.find(job_id).update!(error:, finished_at: created_at)

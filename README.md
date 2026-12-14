@@ -186,7 +186,8 @@ The default web surface is server-rendered and intentionally small:
 
 **Now** links to one unfinished run per workflow. The first matching rule wins.
 
-1. A running job.
+1. A running job. If a worker stops unexpectedly, its job stops counting as
+   running once GoodJob releases the lock.
 2. A job ready to run, including a sleeping job whose wake-up time has arrived.
 3. The next scheduled start or wake-up, whichever comes first.
 4. A job blocked by a concurrency limit.

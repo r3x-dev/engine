@@ -92,8 +92,8 @@ module R3x
       end
 
       test "supports workflow and current run sorting" do
-        DashboardJobRows.create_job!(job_class_name: "Workflows::ZetaWorkflow", arguments: [], performed_at: 5.minutes.ago)
-        DashboardJobRows.create_job!(job_class_name: "Workflows::AlphaWorkflow", arguments: [], performed_at: 1.minute.ago)
+        DashboardJobRows.create_job!(job_class_name: "Workflows::ZetaWorkflow", arguments: [], **DashboardJobRows.running_at(5.minutes.ago))
+        DashboardJobRows.create_job!(job_class_name: "Workflows::AlphaWorkflow", arguments: [], **DashboardJobRows.running_at(1.minute.ago))
 
         workflow_asc = Workflow::Summaries.new(sort: "workflow", direction: "asc").all
         workflow_desc = Workflow::Summaries.new(sort: "workflow", direction: "desc").all
@@ -109,7 +109,9 @@ module R3x
       test "sorting by Now puts unfinished work first and breaks idle ties by workflow" do
         create_dashboard_workflow(workflow_key: "alpha", trigger_key: "schedule:alpha", run_status: "finished", recorded_at: 2.minutes.ago)
         create_dashboard_workflow(workflow_key: "beta", trigger_key: "schedule:beta", run_status: "finished", recorded_at: 1.minute.ago)
-        DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 1.hour.ago, performed_at: 5.minutes.ago)
+        DashboardJobRows.create_job!(
+          job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 1.hour.ago, **DashboardJobRows.running_at(5.minutes.ago),
+        )
 
         assert_equal %w[test_workflow alpha beta], Workflow::Summaries.new(sort: "last_run").all.pluck(:workflow_key)
       end
@@ -217,12 +219,12 @@ module R3x
         fresh = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], queue_name: "other")
 
         assert_equal first.id, current.call.fetch(:job_id)
-        fresh.update!(performed_at: Time.current)
+        fresh.update!(DashboardJobRows.running_at(Time.current))
 
         assert_equal "failed", current.call.fetch(:status)
 
         # A worker clock can be slightly ahead of the dashboard clock.
-        fresh.update!(finished_at: 2.seconds.from_now)
+        fresh.update!(finished_at: 2.seconds.from_now, locked_by_id: nil, locked_at: nil)
 
         assert_equal "finished", current.call.fetch(:status)
         assert_empty Overview.new.needs_attention

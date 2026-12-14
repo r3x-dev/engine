@@ -85,7 +85,7 @@ module Dashboard
         # Now and the latest recorded activity can point to different unfinished runs.
         group = "PARTITION BY job_class, finished_at IS NULL"
         activity = "#{recorded_at_sql} DESC, id DESC"
-        current = "(performed_at IS NOT NULL) DESC, #{ready_at_sql} ASC NULLS LAST, #{activity}"
+        current = "#{running_sql} DESC, #{ready_at_sql} ASC NULLS LAST, #{activity}"
         eligible = with(candidates: [outcomes, visible.where(finished_at: nil)]).from("candidates AS good_jobs")
         ranked = eligible.select(
           "good_jobs.*",
@@ -128,12 +128,17 @@ module Dashboard
 
       private
 
+      def running_sql
+        # GoodJob keeps performed_at when it releases an interrupted worker's lock.
+        "(good_jobs.performed_at IS NOT NULL AND good_jobs.locked_by_id IS NOT NULL)"
+      end
+
       def status_sql
         <<~SQL.squish
           CASE
             WHEN good_jobs.finished_at IS NOT NULL AND good_jobs.error IS NOT NULL THEN 'failed'
             WHEN good_jobs.finished_at IS NOT NULL THEN 'finished'
-            WHEN good_jobs.performed_at IS NOT NULL THEN 'running'
+            WHEN #{running_sql} THEN 'running'
             WHEN #{waiting_claim_sql} THEN 'blocked'
             WHEN #{continuation_pending_sql} THEN 'sleeping'
             WHEN good_jobs.scheduled_at > #{connection.quote(Time.current)} THEN 'scheduled'
@@ -145,7 +150,7 @@ module Dashboard
       def ready_at_sql
         # Due jobs share the same ready time. Blocked jobs have no known start time.
         <<~SQL.squish
-          CASE WHEN finished_at IS NULL AND performed_at IS NULL AND NOT #{waiting_claim_sql}
+          CASE WHEN finished_at IS NULL AND NOT #{running_sql} AND NOT #{waiting_claim_sql}
             THEN GREATEST(scheduled_at, #{connection.quote(Time.current)})
           END
         SQL
@@ -218,7 +223,7 @@ module Dashboard
 
     def status
       return error.nil? ? "finished" : "failed" if finished_at
-      return "running" if performed_at
+      return "running" if performed_at && locked_by_id
       return "blocked" if waiting_claim
       return "sleeping" if continuation_pending?
       return "scheduled" if scheduled_at && scheduled_at > Time.current

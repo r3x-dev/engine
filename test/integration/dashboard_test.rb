@@ -221,7 +221,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
   test "a running recovery keeps the failed result visible without offering another rerun" do
     @job.update!(error: "could not deliver")
     recovery = DashboardJobRows.create_job!(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], performed_at: Time.current,
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], **DashboardJobRows.running_at(Time.current),
     )
 
     get "/"
@@ -265,7 +265,9 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   test "now highlights a running job and counts only other unfinished runs" do
-    running = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], performed_at: 1.minute.ago)
+    running = DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], **DashboardJobRows.running_at(1.minute.ago),
+    )
     DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [])
     DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], scheduled_at: 1.hour.from_now)
 
@@ -276,6 +278,28 @@ class DashboardTest < ActionDispatch::IntegrationTest
     get "/workflows/test_workflow"
 
     assert_select ".stats a[href=?]", "/workflow-runs/#{running.id}", text: /Running\s*\+2/
+  end
+
+  test "Now treats an interrupted job as queued once GoodJob releases its worker" do
+    enqueued_at = 3.minutes.ago
+    workflow = { job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: enqueued_at, scheduled_at: enqueued_at }
+    running = DashboardJobRows.create_job!(**workflow, **DashboardJobRows.running_at(2.minutes.ago))
+    interrupted = DashboardJobRows.create_job!(**workflow, **DashboardJobRows.running_at(1.minute.ago))
+    DashboardJobRows.create_job!(**workflow, scheduled_at: 1.hour.from_now)
+    GoodJob::Job.release_process(interrupted.locked_by_id)
+
+    get "/workflows"
+
+    assert_select "tbody a[href=?]", "/workflow-runs/#{running.id}", text: /Running\s*\+2/
+
+    running.update!(finished_at: Time.current, locked_by_id: nil, locked_at: nil)
+    get "/workflows"
+
+    assert_select "tbody a[href=?]", "/workflow-runs/#{interrupted.id}", text: /Queued\s*\+1/
+
+    get "/"
+
+    assert_select "a[href=?] strong", "/workflow-runs?status=running", text: "0"
   end
 
   test "root overview shows a GoodJob failure and its execution backtrace" do
@@ -1230,7 +1254,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
   end
 
   def claim_job!(job)
-    job.update!(performed_at: 30.seconds.ago)
+    job.update!(DashboardJobRows.running_at(30.seconds.ago))
   end
 
   def create_dashboard_workflow(workflow_key:, trigger_key:, run_status: nil, recorded_at: nil)
