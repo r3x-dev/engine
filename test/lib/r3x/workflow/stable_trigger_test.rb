@@ -19,8 +19,7 @@ module R3x
 
       test "queued and resumed jobs survive schedule changes and trigger reordering" do
         Registry.stubs(:all).returns([@workflow])
-        RecurringTasksConfig.schedule_all!
-        task = RecurringTask.find_by!(class_name: @workflow.name)
+        key = RecurringTasksConfig.schedule_all!.keys.fetch(0)
         trigger_key = @workflow.triggers.first.unique_key
         queued_payload = GoodJob::Job.enqueue(@workflow.new(trigger_key)).serialized_params
         started = @workflow.new(trigger_key)
@@ -31,12 +30,10 @@ module R3x
         @workflow._triggers = TriggerManager::Collection.new
         @workflow.trigger(:schedule, key: :weekly, cron: "0 10 * * 1")
         @workflow.trigger(:schedule, key: :daily, cron: "0 9 * * *", timezone: "Europe/Warsaw")
-        RecurringTasksConfig.schedule_all!
+        task = RecurringTasksConfig.schedule_all!.fetch(key)
 
-        task.reload
-
-        assert_equal "0 9 * * * Europe/Warsaw", task.schedule
-        assert_equal [trigger_key], task.arguments
+        assert_equal "0 9 * * * Europe/Warsaw", task.fetch(:cron)
+        assert_equal [trigger_key], task.fetch(:args)
 
         resumed = @workflow.deserialize(resumed_payload)
         resumed.perform(*resumed_payload.fetch("arguments"))

@@ -24,18 +24,10 @@ module R3x
           scheduled_at: 2.minutes.from_now,
         )
         resumed_job.update!(serialized_params: resumed_job.serialized_params.merge("resumptions" => 1))
-        recurring_task = ::Dashboard::RecurringTask.create!(
-          key: "workflow:test_workflow:schedule:abc123",
-          schedule: "0 * * * *",
-          class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
-          queue_name: "default",
-        )
 
         logical_run = Workflow::LogicalRun.new(
           job: ::Dashboard::Run.find(resumed_job.id),
           workflow_key: "test_workflow",
-          recurring_task:,
         ).to_h
 
         assert_equal resumed_job.active_job_id, logical_run[:active_job_id]
@@ -45,7 +37,6 @@ module R3x
         assert_nil logical_run[:finished_at]
         assert_equal "schedule:abc123", logical_run[:trigger_key]
         assert_equal({ "id" => "42" }, logical_run[:trigger_payload])
-        assert_equal "0 * * * *", logical_run[:trigger_schedule]
         assert_equal resumed_job.created_at.to_i, logical_run[:enqueued_at].to_i
       end
 

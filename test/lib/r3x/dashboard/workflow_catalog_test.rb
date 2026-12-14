@@ -5,6 +5,8 @@ require "test_helper"
 module R3x
   module Dashboard
     class WorkflowCatalogTest < ActiveSupport::TestCase
+      include DashboardTestWorkflows
+
       WORKFLOW_JOB_CLASS_NAME = DashboardTestWorkflows.ensure_class("ScheduledWorkflow").freeze
 
       setup do
@@ -16,15 +18,6 @@ module R3x
       end
 
       [ActiveRecord::StatementInvalid, ActiveRecord::NoDatabaseError].each do |error_class|
-        test "propagates #{error_class} from recurring task queries" do
-          error = error_class.new("Recurring tasks query failed")
-          ::Dashboard::RecurringTask.stubs(:workflow_tasks).raises(error)
-
-          raised = assert_raises(error_class) { Workflow::Catalog.new.all }
-
-          assert_same error, raised
-        end
-
         test "propagates #{error_class} from observed workflow queries" do
           error = error_class.new("Observed workflows query failed")
           ::Dashboard::Run.stubs(:direct_workflows).raises(error)
@@ -36,11 +29,10 @@ module R3x
       end
 
       test "collects workflow keys from recurring tasks and direct workflow runs" do
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:scheduled_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:123"],
           queue_name: "default",
         )
         DashboardJobRows.create_job!(
@@ -80,11 +72,10 @@ module R3x
       end
 
       test "maps concrete workflow class names to workflow keys and excludes unrelated jobs" do
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:123"],
           queue_name: "default",
         )
         DashboardJobRows.create_job!(
@@ -104,11 +95,10 @@ module R3x
       test "keeps multiple class names for one workflow key in direct lookup" do
         legacy_class_name = DashboardTestWorkflows.ensure_class("LegacyTestWorkflow")
 
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:test_workflow:schedule:legacy",
           schedule: "0 * * * *",
           class_name: legacy_class_name,
-          arguments: ["schedule:legacy"],
           queue_name: "default",
         )
         DashboardJobRows.create_job!(
@@ -123,11 +113,10 @@ module R3x
       end
 
       test "ignores unrelated observed jobs without trigger_payload signature" do
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:123"],
           queue_name: "default",
         )
         DashboardJobRows.create_job!(
@@ -150,8 +139,6 @@ module R3x
 
         assert_equal "Unknown workflow 'missing_workflow'", error.message
       end
-
-      private
     end
   end
 end

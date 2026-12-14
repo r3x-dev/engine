@@ -6,7 +6,6 @@ module R3x
       extend self
 
       PREFIX = "workflow"
-      PATTERN = "#{PREFIX}:%".freeze
 
       def build(workflow_key:, trigger_key:)
         "#{PREFIX}:#{workflow_key}:#{trigger_key}"

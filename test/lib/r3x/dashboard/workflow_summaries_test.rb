@@ -5,6 +5,8 @@ require "test_helper"
 module R3x
   module Dashboard
     class WorkflowSummariesTest < ActiveSupport::TestCase
+      include DashboardTestWorkflows
+
       WORKFLOW_JOB_CLASS_NAME = DashboardTestWorkflows.ensure_class("TestWorkflow").freeze
 
       setup do
@@ -12,11 +14,10 @@ module R3x
       end
 
       test "builds summary with recurring task and healthy status" do
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:test_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
           queue_name: "default",
         )
         DashboardJobRows.create_job!(
@@ -32,9 +33,11 @@ module R3x
         assert_equal "finished", summary.dig(:outcome, :status)
         assert_predicate summary[:next_trigger_at], :present?
         assert summary[:run_now_available]
-        assert_equal 1, summary[:trigger_entries].size
-        assert_predicate summary[:trigger_entries].first[:recurring_task], :present?
-        assert summary[:trigger_entries].first[:run_now_available]
+        trigger = summary.fetch(:trigger_entries).sole
+
+        assert_equal "schedule:abc123", trigger.fetch(:unique_key)
+        assert_equal "0 * * * *", trigger.fetch(:cron)
+        assert_equal "default", trigger.fetch(:queue_name)
       end
 
       test "manual-only direct workflow runs stay visible without trigger metadata" do
@@ -158,11 +161,10 @@ module R3x
       test "last run summary follows recorded activity instead of newest enqueue time" do
         job_class_name = DashboardTestWorkflows.ensure_class("OverlapWorkflow")
 
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:overlap_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: job_class_name,
-          arguments: ["schedule:abc123"],
           queue_name: "default",
         )
 
@@ -272,11 +274,10 @@ module R3x
       end
 
       test "last run summary counts the final resumed execution" do
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:test_workflow:schedule:abc123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:abc123"],
           queue_name: "default",
         )
 
@@ -319,7 +320,7 @@ module R3x
         summaries = ActiveRecord::Base.uncached do
           # One catalog lookup and one summary query, regardless of workflow count.
           assert_queries_match(/FROM "good_jobs"/, count: 2) do
-            assert_queries_match(/FROM "r3x_recurring_tasks"/, count: 1) { Workflow::Summaries.new.all }
+            Workflow::Summaries.new.all
           end
         end
 
@@ -336,11 +337,10 @@ module R3x
       def create_dashboard_workflow(workflow_key:, trigger_key:, run_status: nil, recorded_at: nil)
         job_class_name = DashboardTestWorkflows.ensure_class(workflow_key.camelize)
 
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:#{workflow_key}:#{trigger_key}",
           schedule: "0 * * * *",
           class_name: job_class_name,
-          arguments: [trigger_key],
           queue_name: "default",
         )
 

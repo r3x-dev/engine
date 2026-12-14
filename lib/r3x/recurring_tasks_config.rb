@@ -8,7 +8,6 @@ module R3x
       def schedule_all!
         cron = to_h
         GoodJobSchema.verify_cron!
-        stale_count = sync_dashboard!(dashboard_tasks(cron))
 
         cron.each do |key, entry|
           keys = Workflow::RecurringTaskKey.parse(key)
@@ -23,7 +22,7 @@ module R3x
           end
         end
 
-        logger.info "Scheduled #{cron.size} recurring tasks stale_removed=#{stale_count || "unknown"}"
+        logger.info "Scheduled #{cron.size} recurring tasks"
         cron
       rescue => e
         logger.error "Recurring task scheduling failed error_class=#{e.class} error_message=#{e.message}"
@@ -45,41 +44,24 @@ module R3x
         end
       end
 
+      def dashboard_tasks
+        GoodJob.configuration.cron.map do |key, entry|
+          RecurringTask.new(
+            key: key.to_s,
+            class_name: entry.fetch(:class),
+            schedule: entry.fetch(:cron),
+            queue_name: queue_name_for(entry),
+            priority: entry.dig(:set, :priority),
+          )
+        end
+      end
+
       private
 
       def queue_name_for(entry)
         workflow_class = entry.fetch(:class).constantize
         queue = entry.dig(:set, :queue)
         queue ? workflow_class.queue_name_from_part(queue) : workflow_class.queue_name
-      end
-
-      def dashboard_tasks(cron)
-        cron.map do |key, entry|
-          {
-            key: key.to_s,
-            class_name: entry.fetch(:class),
-            arguments: entry.fetch(:args),
-            schedule: entry.fetch(:cron),
-            queue_name: queue_name_for(entry),
-          }
-        end
-      end
-
-      def sync_dashboard!(tasks)
-        RecurringTask.transaction(requires_new: true) do
-          stale_count = RecurringTask.workflow_tasks.where.not(key: tasks.pluck(:key)).delete_all
-          RecurringTask.upsert_all(tasks, unique_by: :key) if tasks.any?
-          stale_count
-        end
-      rescue ActiveRecord::ConnectionFailed
-        raise
-      rescue ActiveRecord::StatementInvalid, ActiveModel::UnknownAttributeError, ArgumentError => error
-        # A missing unique index makes upsert_all raise ArgumentError before issuing SQL.
-        raise if error.is_a?(ArgumentError) && error.message != "No unique index found for key"
-
-        logger.error "Dashboard schedule sync failed error_class=#{error.class} error_message=#{error.message}"
-        GoodJobSchema.verify_cron!
-        nil
       end
 
       def schedule_for(trigger)

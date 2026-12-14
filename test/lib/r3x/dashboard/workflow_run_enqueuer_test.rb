@@ -5,6 +5,8 @@ require "test_helper"
 module R3x
   module Dashboard
     class WorkflowRunEnqueuerTest < ActiveSupport::TestCase
+      include DashboardTestWorkflows
+
       WORKFLOW_JOB_CLASS_NAME = DashboardTestWorkflows.ensure_class("TestWorkflow").freeze
 
       include ActiveJob::TestHelper
@@ -19,12 +21,11 @@ module R3x
         TestDbCleanup.clear_runtime_tables!
       end
 
-      test "enqueue without trigger key uses the persisted direct recurring target with manual arguments" do
-        ::Dashboard::RecurringTask.create!(
+      test "enqueue without trigger key uses the current recurring target with manual arguments" do
+        stub_schedule(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:123"],
           queue_name: "critical",
           priority: 7,
         )
@@ -42,11 +43,10 @@ module R3x
       end
 
       test "enqueue without trigger key prefers current recurring task metadata over the last run" do
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:123"],
           queue_name: "critical",
           priority: 7,
         )
@@ -98,19 +98,17 @@ module R3x
         ensure_workflow_job_class("FooBar")
         ensure_workflow_job_class("Foo1bar")
 
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:foo_bar:schedule:1",
           schedule: "0 * * * *",
           class_name: "Workflows::FooBar",
-          arguments: ["schedule:1"],
           queue_name: "expected",
           priority: 7,
         )
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:foo1bar:schedule:1",
           schedule: "0 * * * *",
           class_name: "Workflows::Foo1bar",
-          arguments: ["schedule:1"],
           queue_name: "wrong",
           priority: 1,
         )
@@ -128,11 +126,10 @@ module R3x
       end
 
       test "enqueue with recurring workflow trigger uses direct workflow class and queue metadata" do
-        ::Dashboard::RecurringTask.create!(
+        stub_schedule(
           key: "workflow:test_workflow:schedule:123",
           schedule: "0 * * * *",
           class_name: WORKFLOW_JOB_CLASS_NAME,
-          arguments: ["schedule:123"],
           queue_name: "critical",
           priority: 7,
         )
@@ -156,7 +153,7 @@ module R3x
       end
 
       test "enqueue with unknown trigger key raises from recurring task lookup" do
-        assert_raises(ActiveRecord::RecordNotFound) do
+        assert_raises(KeyError) do
           Workflow::RunEnqueuer.new(workflow_key: "test_workflow", trigger_key: "missing:123").enqueue!
         end
       end

@@ -77,8 +77,12 @@ module R3x
         time_tag(local, local.strftime(format), datetime: local.iso8601, title: dashboard_timestamp_text(local))
       end
 
-      def dashboard_optional_timestamp(time, fallback:)
-        time.present? ? dashboard_timestamp(time) : fallback
+      def dashboard_next_trigger(time, compact: false)
+        return "Unavailable" if ::Dashboard::Schedules.unavailable
+
+        return "Manual only" unless time
+
+        compact ? dashboard_summary_time(time) : dashboard_timestamp(time)
       end
 
       def dashboard_timestamp(time)
@@ -177,11 +181,8 @@ module R3x
       def dashboard_run_trigger_label(run)
         return "manual/default" if run[:trigger_key].blank?
 
-        if run[:trigger_schedule].present?
-          dashboard_schedule_trigger_label(run[:trigger_schedule])
-        else
-          dashboard_trigger_key_label(run[:trigger_key])
-        end
+        task = ::Dashboard::Schedules.for_trigger(workflow_key: run.fetch(:workflow_key), trigger_key: run.fetch(:trigger_key))
+        task ? dashboard_schedule_trigger_label(task.schedule) : dashboard_trigger_key_label(run[:trigger_key])
       end
 
       def dashboard_workflow_link(run)

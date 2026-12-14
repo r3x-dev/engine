@@ -31,7 +31,8 @@ or whitespace-only flag uses its default. Any other value raises an error when r
 | `JOB_CONCURRENCY` | Optional | Standalone worker | Execution processes per worker pod. Defaults to `1`. | `JOB_CONCURRENCY=2` |
 | `GOOD_JOB_SHUTDOWN_TIMEOUT` | Optional | GoodJob | Graceful shutdown timeout in seconds. Defaults to `900`. | `GOOD_JOB_SHUTDOWN_TIMEOUT=900` |
 | `GOOD_JOB_ADVISORY_LOCK_HEARTBEAT` | Optional | GoodJob | Register the scheduler with a PostgreSQL session lock. Off by default in production. See [scheduler health](deployment.md#scheduler-health). | `GOOD_JOB_ADVISORY_LOCK_HEARTBEAT=true` |
-| `GOOD_JOB_PROBE_PORT` | Optional | GoodJob CLI | Enable the internal process and connection probes. A successful response does not verify cron dispatch. | `GOOD_JOB_PROBE_PORT=7001` |
+| `GOOD_JOB_PROBE_PORT` | For split dashboard schedules | GoodJob CLI | Enable the internal probes. `bin/jobs-scheduler` and single-process `bin/jobs` also serve [schedules](deployment.md#dashboard-schedules). | `GOOD_JOB_PROBE_PORT=7001` |
+| `R3X_SCHEDULER_URL` | For split dashboard schedules | `bin/web` | Private base URL of the scheduler probe. Combined Puma reads its own cron entries. | `R3X_SCHEDULER_URL=http://scheduler:7001` |
 | `GOOD_JOB_CRON_GRACEFUL_RESTART_PERIOD` | Optional | GoodJob cron | Seconds to look back on startup. Unset by default. Review [restart behavior](deployment.md#preferred-split-deployment) before enabling. | `GOOD_JOB_CRON_GRACEFUL_RESTART_PERIOD=0` |
 | `R3X_JOBS_IN_PUMA` | Command-owned | Puma and workflow entrypoint | Plain Puma loads the catalog and runs GoodJob. `bin/web` sets this flag to `false`. | `R3X_JOBS_IN_PUMA=false` |
 

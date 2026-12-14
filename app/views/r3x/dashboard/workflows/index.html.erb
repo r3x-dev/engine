@@ -9,7 +9,7 @@
 
 <section id="workflows-catalog" class="panel table-wrap">
   <% if @workflows.empty? %>
-    <div class="empty">No workflows are visible yet. They will appear here once recurring tasks or direct workflow runs are written to the database.</div>
+    <div class="empty">No workflows to show. Workflows appear with their first schedule or recorded run.</div>
   <% else %>
     <table>
       <thead>
@@ -35,12 +35,12 @@
           <tr>
             <td>
               <%= link_to workflow[:title], workflow_path(workflow[:workflow_key]), class: "title-link",
-                          title: pluralize(workflow[:trigger_count], "persisted trigger") %>
+                          title: (::Dashboard::Schedules.unavailable ? nil : pluralize(workflow[:trigger_count], "scheduled trigger")) %>
             </td>
 
             <td data-label="Last result"><%= dashboard_result_link(workflow[:outcome]) %></td>
             <td data-label="Now"><%= dashboard_current_run(workflow) %></td>
-            <td data-label="Next trigger"><%= workflow[:next_trigger_at] ? dashboard_summary_time(workflow[:next_trigger_at]) : "Manual only" %></td>
+            <td data-label="Next trigger"><%= dashboard_next_trigger(workflow[:next_trigger_at], compact: true) %></td>
 
             <td>
               <% if workflow[:run_now_available] %>

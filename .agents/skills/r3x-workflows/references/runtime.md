@@ -19,13 +19,12 @@ Sources: [Base](../../../../lib/r3x/workflow/base.rb),
   CLI's `run` command requires a direct path to `workflow.rb`.
 - `bin/jobs*`, `bin/workflow list`, `bin/workflow info <key>`, and combined Puma
   require `R3X_WORKFLOW_PATHS` to point to existing directories containing at least
-  one `workflow.rb` in total. Scheduling validates the catalog before updating
-  persisted tasks so a broken or empty mount cannot sweep them.
+  one `workflow.rb` in total. An invalid catalog prevents scheduler startup.
   An explicit web-only process has no catalog dependency. Enabled entrypoints must
   resolve to distinct workflow classes across all selected directories; conflicts
   fail before any pack is evaluated. The registry is replaced only after all
   enabled entrypoints load; loading errors preserve the previous registry and stop
-  schedule synchronization. `PackLoader.load!(rebuild_registry: true)` still uses
+  scheduling. `PackLoader.load!(rebuild_registry: true)` still uses
   Ruby `require`; it is not same-process source reload.
 - To disable a pack, put `# r3x:disable Reason for disabling` near the top of its
   entrypoint. The loader skips its require, registration and scheduling.
@@ -105,14 +104,11 @@ names. Choose either an explicit timezone argument or a timezone embedded in cro
 specifying both fails. Otherwise `R3X_TIMEZONE` supplies the default; a timezone
 already embedded in cron takes precedence over that environment default.
 
-`R3x::RecurringTasksConfig.schedule_all!` builds the GoodJob cron schedule and
-synchronizes trigger metadata for the dashboard. Each scheduler loads its catalog
+`R3x::RecurringTasksConfig.schedule_all!` builds the GoodJob cron schedule. Each scheduler loads its catalog
 at startup. Stop schedulers using the previous schedule before starting the new revision. Trigger file names, constants,
 and supported types must stay aligned with `lib/r3x/triggers/*.rb`.
 
 Scheduling requires a prepared database (`bin/setup`, `bin/rails db:prepare`, or
 the Docker entrypoint). Fail startup on invalid catalogs or unavailable queue
-storage. If only the dashboard snapshot write fails, log the failure, recheck
-GoodJob and keep cron running. Follow the
-[dashboard sync procedure](../../../../docs/deployment.md#dashboard-schedule-sync)
-before resuming submissions.
+storage. In split deployments web reads the
+[GoodJob scheduler probe](../../../../docs/deployment.md#dashboard-schedules).

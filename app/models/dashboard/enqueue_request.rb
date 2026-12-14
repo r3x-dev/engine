@@ -11,6 +11,10 @@ module Dashboard
       workflow_arguments.first
     end
 
+    def workflow_key
+      self.class.key_from_class_name(workflow_class_name)
+    end
+
     def workflow_job_id
       workflow_arguments.third.fetch(:workflow_job_id)
     end

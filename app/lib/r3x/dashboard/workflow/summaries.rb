@@ -57,24 +57,17 @@ module R3x
           outcome = completed.max_by { |run| [run.finished_at, run.id] }
           current_runs = unfinished.select { |run| run.current_rank == 1 }
           current = current_runs.first
-          trigger_entries = trigger_entries_for(workflow_key:, recurring_tasks:, last_run:)
-          preferred_recurring_task = recurring_tasks.find { |task| task.direct_workflow_class_name.present? } ||
-            recurring_tasks.first
-          manual_enqueue_options = ::Dashboard::Run.manual_enqueue_options_for(
-            workflow_key:,
-            class_name: preferred_recurring_task&.direct_workflow_class_name,
-            recurring_task: preferred_recurring_task,
-            last_run:,
-          )
+          trigger_entries = recurring_tasks.sort_by(&:trigger_key).map { |task| build_trigger_entry(task) }
+          class_name = recurring_tasks.first&.class_name || last_run&.class_name
 
           {
-            class_name: manual_enqueue_options&.fetch(:class_name),
+            class_name:,
             last_run: last_run && Workflow::LogicalRun.new(job: last_run, workflow_key:).summary,
             outcome: outcome_summary(outcome, workflow_key),
             current: current && Workflow::LogicalRun.new(job: current, workflow_key:).summary,
             unfinished_count: current_runs.sum(&:group_size),
             next_trigger_at: trigger_entries.filter_map { |entry| entry[:next_trigger_at] }.min,
-            run_now_available: manual_enqueue_options.present?,
+            run_now_available: class_name.present? && !::Dashboard::Schedules.unavailable,
             title: workflow_key.titleize,
             trigger_count: trigger_entries.size,
             trigger_entries:,
@@ -138,36 +131,17 @@ module R3x
           HEALTH_SORT_ORDER.index(status) || HEALTH_SORT_ORDER.length
         end
 
-        def trigger_entries_for(workflow_key:, recurring_tasks:, last_run:)
-          trigger_keys = recurring_tasks.map(&:trigger_key)
-          recurring_tasks_by_trigger_key = recurring_tasks.index_by(&:trigger_key)
-
-          trigger_keys.sort.map do |trigger_key|
-            build_trigger_entry(
-              workflow_key:,
-              trigger_key:,
-              recurring_task: recurring_tasks_by_trigger_key[trigger_key],
-              last_run:,
-            )
-          end
-        end
-
-        def build_trigger_entry(workflow_key:, trigger_key:, recurring_task:, last_run:)
+        def build_trigger_entry(task)
           {
-            cron: recurring_task&.schedule,
-            mode: trigger_mode_for(recurring_task),
-            next_trigger_at: next_trigger_at_for(recurring_task),
-            queue_name: recurring_task&.queue_name || last_run&.queue_name,
-            recurring_task:,
-            run_now_available: recurring_task.present?,
-            unique_key: trigger_key,
-            workflow_key:,
+            cron: task.schedule,
+            mode: "scheduled",
+            next_trigger_at: next_trigger_at_for(task),
+            queue_name: task.queue_name,
+            unique_key: task.trigger_key,
           }
         end
 
         def next_trigger_at_for(recurring_task)
-          return if recurring_task.blank?
-
           parsed = Fugit.parse(recurring_task.schedule, multi: :fail)
           return unless parsed.is_a?(Fugit::Cron)
 
@@ -178,12 +152,6 @@ module R3x
 
         def catalog
           @catalog ||= Workflow::Catalog.new
-        end
-
-        def trigger_mode_for(recurring_task)
-          return "scheduled" if recurring_task.present?
-
-          "observed"
         end
 
         def candidates_by_workflow

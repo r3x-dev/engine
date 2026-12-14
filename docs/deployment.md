@@ -53,8 +53,7 @@ group. The runtime image has no shell or package manager.
 - `R3X_DATABASE_URL`: required PostgreSQL database URL for production.
 - `R3X_WORKFLOW_PATHS`: required by jobs processes and combined Puma. See
   [workflow catalog configuration](environment.md#workflow-runtime) for the catalog
-  requirements and CLI commands that use it. Scheduling validates the catalog before
-  updating persisted tasks, so a bad mount cannot sweep them.
+  requirements and CLI commands that use it. An invalid catalog prevents scheduler startup.
 - `GOOD_JOB_SHUTDOWN_TIMEOUT`: optional graceful shutdown timeout
   for GoodJob. Defaults to `900` seconds in production. Clustered Puma running GoodJob
   requires a nonnegative timeout and adds it to Puma's worker shutdown budget.
@@ -96,7 +95,7 @@ disabled to avoid helper-path scans pulling web-only constants back in.
 GoodJob loads the cron schedule when each scheduler starts. For catalog updates that change
 triggers, stop every process running the old schedule before starting the new scheduler revision.
 This includes combined Puma processes. An older process can continue firing a removed trigger
-after a new scheduler has removed its dashboard entry.
+even after the new revision has stopped advertising it.
 
 Use a single scheduler with a stop-before-start rollout (for example, Kubernetes
 `Recreate`). The unique index on `(cron_key, cron_at)` protects a retained occurrence
@@ -183,13 +182,13 @@ If an existing installation used SQLite, stop its writers and decide which data
 to transfer to PostgreSQL before upgrading. Keep the SQLite files until the
 required data has been verified in PostgreSQL.
 
-Prepare the database before starting a process that synchronizes recurring tasks.
+Prepare the database before starting the scheduler or workers.
 `bin/setup` does this for local development, and `bin/docker-entrypoint` runs
 `bin/rails db:prepare` before the runtime command. When starting a runtime command
 directly, run `bin/rails db:prepare` first for the same environment.
 
 Schedulers and workers check for GoodJob tables and read the settings and
-process schema at startup. Before updating dashboard metadata the scheduler
+process schema at startup. Before starting cron the scheduler
 issues a zero-row insert to check queue write access and the unique cron index.
 Even without advisory heartbeat, GoodJob recovers inactive processes. The
 scheduler needs to update jobs, release and promote concurrency claims and
@@ -198,28 +197,69 @@ and updates. Workers check grants for jobs, executions, processes and claims.
 With either automatic cleanup interval enabled, they also need to read and
 delete expired jobs, executions and batches. A zero-row update verifies a
 writable connection. Combined processes validate worker access before
-publishing schedules. Workers do not require the dashboard schedule table.
+starting cron.
 
 A missing database, a failed queue check or an invalid catalog aborts startup.
 These checks do not exercise callbacks or guarantee later dispatch.
 
-### Dashboard schedule sync
+### Dashboard schedules
 
-The scheduler builds cron from the mounted catalog at startup. It also writes
-a snapshot to `r3x_recurring_tasks` for web processes that do not load packs.
-If the database rejects that write, the scheduler rolls back the snapshot
-update, logs `Dashboard schedule sync failed` and rechecks GoodJob before
-continuing cron. Dashboard read errors still propagate. A successful `/up`
-does not check the snapshot.
+Combined Puma reads its own GoodJob cron entries. In the
+[split deployment](#preferred-split-deployment), set
+`GOOD_JOB_PROBE_PORT=7001` on `bin/jobs-scheduler` and
+`R3X_SCHEDULER_URL=http://scheduler:7001` on `bin/web`. Use the scheduler's
+internal service name. The probe listens on all interfaces without
+authentication. Limit access to web and health checks and keep it off public
+ingress.
 
-Alert on that message. Pause dashboard submissions during schedule changes
-and on a sync failure. The panel can show old times and trigger keys, omit
-new ones or route requests to an old queue. Repair the table or grants and
-restart the scheduler using the same stop-before-start procedure. Compare
-the saved keys, classes, schedules and queues with the deployed catalog and
-confirm actual cron inserts. Check pending requests in all queues before
-reopening submissions. A refresh does not move previously accepted work.
-Reconcile uncertain requests and external effects before any retry.
+A single-process `bin/jobs` can also serve this endpoint. In GoodJob cluster
+mode the supervisor owns the probe and reports subprocess health only.
+Before upgrading a `bin/web` and forked `bin/jobs` installation, switch to
+`bin/jobs-scheduler` and `bin/jobs-worker` to retain dashboard schedules.
+Keep the worker concurrency on `bin/jobs-worker`. Stop the combined jobs
+process before starting the dedicated scheduler.
+
+`GET /schedules` returns the configured trigger keys, classes, cron expressions,
+queues and priorities. It omits job arguments and workflow payloads. Monitor
+[actual dispatch](#scheduler-health) separately. Web fetches schedules at
+most once per request. DNS waits up to one second per candidate name on
+each nameserver. An absolute service name ending in a dot avoids DNS search
+suffixes. The HTTP request has its own one-second timeout. An empty array
+is valid.
+
+The workflow key in each cron entry identifies the workflow even when the
+class name changes. The scheduler is authoritative for that mapping. Web
+rejects duplicate trigger keys and conflicting class mappings. Run request
+URLs use the recorded class name so polling still works without the scheduler.
+During an outage, history groups runs by their recorded class names.
+
+When web cannot load a valid schedule, the dashboard shows a warning and
+recorded workflows. Run now returns HTTP 503 until the scheduler responds
+again. A workflow with no retained run is visible only while its schedule is
+available. Status polling, log refreshes and reruns of failed jobs use
+recorded data without contacting the scheduler.
+
+#### Removing the old dashboard table
+
+Fresh installs have no `r3x_recurring_tasks` migration. On existing databases,
+`db:prepare` leaves the old table and its migration record in place.
+
+1. Pause new dashboard submissions. Check pending requests in all queues.
+   Replace the scheduler using the stop-before-start procedure above. Switch
+   web and workers to the new release. Wait for old processes to exit, including
+   any entrypoint that could run the old `db:prepare`.
+2. Verify the private endpoint from web, compare the keys and queues with the
+   dashboard and confirm actual cron inserts. Reconcile any missed occurrences.
+3. Using the **previous release** against the same database, run
+   `bin/rails db:migrate:down VERSION=20261202111642` once. This reverses only
+   the dashboard snapshot migration. Check that the table and migration record
+   are gone, and that run history and scheduling still work. Resume submissions.
+
+For rollback after cleanup, stop the new processes and run
+`bin/rails db:migrate:up VERSION=20261202111642` with the previous release.
+Verify the unique index on `key`. A missing unique index makes `upsert_all`
+raise `ArgumentError` before issuing SQL. Restart the old scheduler to repopulate
+the table before bringing back the old dashboard.
 
 ## Vault Secrets
 

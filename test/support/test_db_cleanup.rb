@@ -7,6 +7,5 @@ module TestDbCleanup
     GoodJob::ConcurrencyClaim.delete_all
     GoodJob::Execution.delete_all
     GoodJob::Job.delete_all
-    R3x::RecurringTask.delete_all
   end
 end

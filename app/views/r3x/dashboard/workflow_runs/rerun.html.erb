@@ -1,0 +1,8 @@
+<% content_for :title, "Rerun unconfirmed" %>
+
+<section class="failure-summary" role="alert">
+  <h2 class="section-title">Could not confirm the run request</h2>
+  <p>Check Run requests under <%= link_to "Workflows", workflows_path %> and
+    <%= link_to "recent runs", workflow_runs_path %> before trying again.</p>
+  <%= link_to "Back to the failed run", workflow_run_path(params[:id]) %>
+</section>

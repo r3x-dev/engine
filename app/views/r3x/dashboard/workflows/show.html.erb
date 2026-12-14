@@ -11,7 +11,7 @@
 <section class="page-header">
   <div>
     <h2 class="page-title"><%= @workflow[:title] %></h2>
-    <p>Workflow drill-down built from persisted recurring tasks and runs.</p>
+    <p>Current schedules and recent runs.</p>
   </div>
 
   <div class="actions">
@@ -41,7 +41,7 @@
 
     <div class="stat">
       <span class="label">Next trigger</span>
-      <strong><%= dashboard_optional_timestamp(@workflow[:next_trigger_at], fallback: "Manual only") %></strong>
+      <strong><%= dashboard_next_trigger(@workflow[:next_trigger_at]) %></strong>
     </div>
   </div>
 
@@ -101,14 +101,9 @@
             <td>
               <div><strong><%= dashboard_trigger_kind(trigger_entry) %></strong></div>
               <div class="meta"><code><%= dashboard_trigger_details(trigger_entry) %></code></div>
-              <div class="pill-row trigger-badges">
-                <% if trigger_entry[:recurring_task].blank? %>
-                  <%= dashboard_pill("Observed from runtime", "muted") %>
-                <% end %>
-              </div>
             </td>
 
-            <td><%= dashboard_optional_timestamp(trigger_entry[:next_trigger_at], fallback: "Manual only") %></td>
+            <td><%= dashboard_next_trigger(trigger_entry[:next_trigger_at]) %></td>
 
             <td>
               <div class="pill-row">
@@ -136,7 +131,7 @@
           <tbody>
             <% @enqueue_requests.each do |request| %>
               <tr>
-                <td><code><%= link_to request.id, workflow_run_request_path(workflow_key: @workflow.fetch(:workflow_key), id: request.id) %></code></td>
+                <td><code><%= link_to request.id, workflow_run_request_path(workflow_key: request.workflow_key, id: request.id) %></code></td>
                 <td><%= dashboard_timestamp(request.created_at) %></td>
                 <td><%= request.status == "finished" ? "Admitted" : request.status.humanize %></td>
               </tr>
