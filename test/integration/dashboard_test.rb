@@ -248,10 +248,11 @@ class DashboardTest < ActionDispatch::IntegrationTest
     )
     sleeping.update!(serialized_params: sleeping.serialized_params.merge("resumptions" => 1), updated_at: 5.minutes.ago)
 
-    get "/workflows"
+    timezone = "America/New_York"
+    with_env("R3X_TIMEZONE" => timezone) { get "/workflows" }
 
     assert_select "#workflows-catalog tbody a[href=?]", "/workflow-runs/#{sleeping.id}", text: /Sleeping until/ do
-      assert_select "time[datetime=?]", sleeping.scheduled_at.iso8601
+      assert_select "time[datetime=?]", sleeping.scheduled_at.in_time_zone(timezone).iso8601
     end
     assert_select "#workflows-catalog tbody a[href=?]", "/workflow-runs/#{@job.id}", text: /Failed/, count: 1
 
