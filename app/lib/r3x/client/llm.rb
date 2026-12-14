@@ -96,6 +96,10 @@ module R3x
 
       def with_transient_errors
         yield
+      rescue RubyLLM::ConnectionError => error
+        raise unless error.timeout? || error.cause.is_a?(Faraday::ConnectionFailed)
+
+        raise TransientError, error.message
       rescue RubyLLM::RateLimitError,
         RubyLLM::ServerError,
         RubyLLM::ServiceUnavailableError,
