@@ -13,12 +13,12 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     TestDbCleanup.clear_runtime_tables!
   end
 
-  test "latest activity propagates database errors instead of hiding run history" do
+  test "summary candidates propagate database errors instead of hiding run history" do
     error = ActiveRecord::StatementInvalid.new("Latest activity query failed")
     Dashboard::Run.stubs(:dashboard_visible).raises(error)
 
     raised = assert_raises(ActiveRecord::StatementInvalid) do
-      Dashboard::Run.latest_activity_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME])
+      Dashboard::Run.summary_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME])
     end
 
     assert_same error, raised
@@ -153,7 +153,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     assert_includes output, "error_message=boom"
   end
 
-  test "latest_activity_candidates keeps the latest candidate per class" do
+  test "summary candidates keep the latest completed job per class" do
     other_workflow_class_name = DashboardTestWorkflows.ensure_class("OtherWorkflow")
 
     old_failed_job = DashboardJobRows.create_job!(
@@ -197,7 +197,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     DashboardJobRows.fail_job!(job_id: unrelated_job.id, error: "cleanup", created_at: 30.seconds.ago)
 
     candidate_ids = Dashboard::Run
-      .latest_activity_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME, other_workflow_class_name])
+      .summary_candidates(class_names: [WORKFLOW_JOB_CLASS_NAME, other_workflow_class_name])
       .map(&:id)
 
     assert_includes candidate_ids, latest_failed_job.id

@@ -20,11 +20,11 @@
           <th aria-sort="<%= dashboard_workflow_sort_aria("health", active_sort: @sort, active_direction: @direction) %>">
             <%= dashboard_workflow_sort_link("Last result", "health", active_sort: @sort, active_direction: @direction) %>
           </th>
+          <th aria-sort="<%= dashboard_workflow_sort_aria("last_run", active_sort: @sort, active_direction: @direction) %>">
+            <%= dashboard_workflow_sort_link("Now", "last_run", active_sort: @sort, active_direction: @direction) %>
+          </th>
           <th aria-sort="<%= dashboard_workflow_sort_aria("next_trigger", active_sort: @sort, active_direction: @direction) %>">
             <%= dashboard_workflow_sort_link("Next trigger", "next_trigger", active_sort: @sort, active_direction: @direction) %>
-          </th>
-          <th aria-sort="<%= dashboard_workflow_sort_aria("last_run", active_sort: @sort, active_direction: @direction) %>">
-            <%= dashboard_workflow_sort_link("Latest activity", "last_run", active_sort: @sort, active_direction: @direction) %>
           </th>
           <th>Action</th>
         </tr>
@@ -34,21 +34,13 @@
         <% @workflows.each do |workflow| %>
           <tr>
             <td>
-              <%= link_to workflow[:title], workflow_path(workflow[:workflow_key]), class: "title-link" %>
-              <div class="meta">
-                <%= pluralize(workflow[:trigger_count], "persisted trigger") %>
-              </div>
+              <%= link_to workflow[:title], workflow_path(workflow[:workflow_key]), class: "title-link",
+                          title: pluralize(workflow[:trigger_count], "persisted trigger") %>
             </td>
 
-            <td>
-              <%= workflow[:outcome] ? dashboard_run_link(workflow[:outcome]) : "No result" %>
-            </td>
-
-            <td><%= dashboard_optional_timestamp(workflow[:next_trigger_at], fallback: "Manual only") %></td>
-
-            <td>
-              <%= workflow[:last_run] ? dashboard_run_link(workflow[:last_run]) : "No runs yet" %>
-            </td>
+            <td data-label="Last result"><%= dashboard_result_link(workflow[:outcome]) %></td>
+            <td data-label="Now"><%= dashboard_current_run(workflow) %></td>
+            <td data-label="Next trigger"><%= workflow[:next_trigger_at] ? dashboard_summary_time(workflow[:next_trigger_at]) : "Manual only" %></td>
 
             <td>
               <% if workflow[:run_now_available] %>

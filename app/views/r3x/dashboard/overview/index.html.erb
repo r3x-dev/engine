@@ -42,10 +42,11 @@
               <%= dashboard_pill("Last result failed", "danger") %>
             </div>
 
+            <% if workflow[:current] %>
+              <div>Now <%= dashboard_current_run(workflow) %></div>
+            <% end %>
             <% if workflow.dig(:last_run, :job_id) == outcome[:job_id] %>
               <%= render "r3x/dashboard/workflow_runs/rerun", run: outcome %>
-            <% elsif workflow[:last_run] %>
-              <div>Latest activity <%= dashboard_run_link(workflow[:last_run]) %></div>
             <% end %>
 
             <% if error.present? %>

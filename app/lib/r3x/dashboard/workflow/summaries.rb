@@ -51,9 +51,12 @@ module R3x
 
         def build_summary(workflow_key)
           recurring_tasks = catalog.recurring_tasks_for(workflow_key)
-          trigger_entries = trigger_entries_for(workflow_key:, recurring_tasks:)
-          last_run = latest_run_for(workflow_key)
-          outcome = latest_outcomes[workflow_key.to_s]
+          runs = candidates_by_workflow.fetch(workflow_key.to_s, [])
+          completed, unfinished = runs.partition(&:finished_at)
+          last_run = runs.max_by { |run| [run.recorded_at, run.id] }
+          outcome = completed.max_by { |run| [run.finished_at, run.id] }
+          current = unfinished.max_by { |run| [run.performed_at ? 1 : 0, run.recorded_at, run.id] }
+          trigger_entries = trigger_entries_for(workflow_key:, recurring_tasks:, last_run:)
           preferred_recurring_task = recurring_tasks.find { |task| task.direct_workflow_class_name.present? } ||
             recurring_tasks.first
           manual_enqueue_options = ::Dashboard::Run.manual_enqueue_options_for(
@@ -66,7 +69,9 @@ module R3x
           {
             class_name: manual_enqueue_options&.fetch(:class_name),
             last_run: last_run && Workflow::LogicalRun.new(job: last_run, workflow_key:).summary,
-            outcome: outcome && Workflow::LogicalRun.new(job: outcome, workflow_key:).summary(include_error_details: true),
+            outcome: outcome_summary(outcome, workflow_key),
+            current: current && Workflow::LogicalRun.new(job: current, workflow_key:).summary,
+            unfinished_count: unfinished.sum(&:group_size),
             next_trigger_at: trigger_entries.filter_map { |entry| entry[:next_trigger_at] }.min,
             run_now_available: manual_enqueue_options.present?,
             title: workflow_key.titleize,
@@ -85,7 +90,7 @@ module R3x
           when "next_trigger"
             compare_time(left[:next_trigger_at], right[:next_trigger_at], direction:)
           when "last_run"
-            compare_time(left.dig(:last_run, :recorded_at), right.dig(:last_run, :recorded_at), direction:)
+            compare_time(left.dig(:current, :recorded_at), right.dig(:current, :recorded_at), direction:)
           else
             raise ArgumentError, "Unsupported workflow sort: #{sort}"
           end
@@ -132,7 +137,7 @@ module R3x
           HEALTH_SORT_ORDER.index(status) || HEALTH_SORT_ORDER.length
         end
 
-        def trigger_entries_for(workflow_key:, recurring_tasks:)
+        def trigger_entries_for(workflow_key:, recurring_tasks:, last_run:)
           trigger_keys = recurring_tasks.map(&:trigger_key)
           recurring_tasks_by_trigger_key = recurring_tasks.index_by(&:trigger_key)
 
@@ -141,16 +146,17 @@ module R3x
               workflow_key:,
               trigger_key:,
               recurring_task: recurring_tasks_by_trigger_key[trigger_key],
+              last_run:,
             )
           end
         end
 
-        def build_trigger_entry(workflow_key:, trigger_key:, recurring_task:)
+        def build_trigger_entry(workflow_key:, trigger_key:, recurring_task:, last_run:)
           {
             cron: recurring_task&.schedule,
             mode: trigger_mode_for(recurring_task),
             next_trigger_at: next_trigger_at_for(recurring_task),
-            queue_name: recurring_task&.queue_name || latest_queue_name(workflow_key),
+            queue_name: recurring_task&.queue_name || last_run&.queue_name,
             recurring_task:,
             run_now_available: recurring_task.present?,
             unique_key: trigger_key,
@@ -179,36 +185,17 @@ module R3x
           "observed"
         end
 
-        def latest_queue_name(workflow_key)
-          latest_run_for(workflow_key)&.queue_name
-        end
-
-        def latest_run_for(workflow_key)
-          @latest_runs ||= latest_by_workflow(::Dashboard::Run.latest_activity_candidates(class_names: catalog.class_names_to_keys.keys))
-          @latest_runs[workflow_key.to_s]
-        end
-
-        def latest_outcomes
-          @latest_outcomes ||= latest_by_workflow(::Dashboard::Run.latest_outcome_candidates(class_names: catalog.class_names_to_keys.keys))
-        end
-
-        def latest_by_workflow(runs)
-          runs.each_with_object({}) do |run, latest_runs|
-            workflow_key = catalog.class_names_to_keys[run.class_name]
-            next if workflow_key.blank?
-
-            latest_run = latest_runs[workflow_key]
-            latest_runs[workflow_key] = run if latest_run.blank? || compare_latest_runs(run, latest_run).positive?
+        def candidates_by_workflow
+          @candidates_by_workflow ||= ::Dashboard::Run.summary_candidates(class_names: catalog.class_names_to_keys.keys).group_by do |run|
+            catalog.class_names_to_keys.fetch(run.class_name)
           end
         end
 
-        def compare_latest_runs(left, right)
-          left_time = left.recorded_at || left.created_at || Time.zone.at(0)
-          right_time = right.recorded_at || right.created_at || Time.zone.at(0)
-          comparison = left_time <=> right_time
-          return comparison unless comparison.zero?
+        def outcome_summary(run, workflow_key)
+          @outcome_cutoff ||= ::Dashboard::Run.outcome_window.ago
+          return unless run && run.finished_at > @outcome_cutoff
 
-          left.id <=> right.id
+          Workflow::LogicalRun.new(job: run, workflow_key:).summary(include_error_details: true)
         end
       end
     end

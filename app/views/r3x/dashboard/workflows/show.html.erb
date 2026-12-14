@@ -30,13 +30,13 @@
 <section class="panel">
   <div class="stats">
     <div class="stat">
-      <span class="label">Latest activity</span>
-      <%= @workflow[:last_run] ? dashboard_run_link(@workflow[:last_run]) : "No runs yet" %>
+      <span class="label">Last result · <%= dashboard_outcome_window %></span>
+      <%= dashboard_result_link(@workflow[:outcome]) %>
     </div>
 
     <div class="stat">
-      <span class="label">Last result · <%= dashboard_outcome_window %></span>
-      <%= @workflow[:outcome] ? dashboard_run_link(@workflow[:outcome]) : "No result" %>
+      <span class="label">Now</span>
+      <%= dashboard_current_run(@workflow) %>
     </div>
 
     <div class="stat">

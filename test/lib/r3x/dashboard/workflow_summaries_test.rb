@@ -91,19 +91,9 @@ module R3x
         assert_equal %w[idle_workflow healthy_workflow failed_workflow], summaries.map { |summary| summary[:workflow_key] }
       end
 
-      test "supports workflow and last run sorting" do
-        create_dashboard_workflow(
-          workflow_key: "zeta_workflow",
-          trigger_key: "schedule:zeta",
-          run_status: "finished",
-          recorded_at: 5.minutes.ago,
-        )
-        create_dashboard_workflow(
-          workflow_key: "alpha_workflow",
-          trigger_key: "schedule:alpha",
-          run_status: "finished",
-          recorded_at: 1.minute.ago,
-        )
+      test "supports workflow and current run sorting" do
+        DashboardJobRows.create_job!(job_class_name: "Workflows::ZetaWorkflow", arguments: [], performed_at: 5.minutes.ago)
+        DashboardJobRows.create_job!(job_class_name: "Workflows::AlphaWorkflow", arguments: [], performed_at: 1.minute.ago)
 
         workflow_asc = Workflow::Summaries.new(sort: "workflow", direction: "asc").all
         workflow_desc = Workflow::Summaries.new(sort: "workflow", direction: "desc").all
@@ -114,6 +104,14 @@ module R3x
         assert_equal %w[zeta_workflow alpha_workflow], workflow_desc.map { |summary| summary[:workflow_key] }
         assert_equal %w[alpha_workflow zeta_workflow], last_run_desc.map { |summary| summary[:workflow_key] }
         assert_equal %w[zeta_workflow alpha_workflow], last_run_asc.map { |summary| summary[:workflow_key] }
+      end
+
+      test "sorting by Now puts unfinished work first and breaks idle ties by workflow" do
+        create_dashboard_workflow(workflow_key: "alpha", trigger_key: "schedule:alpha", run_status: "finished", recorded_at: 2.minutes.ago)
+        create_dashboard_workflow(workflow_key: "beta", trigger_key: "schedule:beta", run_status: "finished", recorded_at: 1.minute.ago)
+        DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 1.hour.ago, performed_at: 5.minutes.ago)
+
+        assert_equal %w[test_workflow alpha beta], Workflow::Summaries.new(sort: "last_run").all.pluck(:workflow_key)
       end
 
       test "last run summary follows recorded activity instead of newest enqueue time" do
@@ -277,7 +275,7 @@ module R3x
         Workflow::Runs.stubs(:new).raises("per-workflow run lookup")
 
         summaries = ActiveRecord::Base.uncached do
-          assert_queries_match(/SELECT DISTINCT ON \(job_class\)/, count: 2) do
+          assert_queries_match(/SELECT DISTINCT ON \(job_class,/, count: 1) do
             assert_queries_match(/FROM "r3x_recurring_tasks"/, count: 1) { Workflow::Summaries.new.all }
           end
         end

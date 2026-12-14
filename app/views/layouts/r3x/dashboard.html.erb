@@ -501,6 +501,40 @@
         color: var(--accent);
       }
 
+      #workflows-catalog td {
+        vertical-align: middle;
+      }
+
+      .run-summary {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        color: var(--muted);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .run-summary:hover {
+        text-decoration: underline;
+      }
+
+      #workflows-catalog button {
+        white-space: nowrap;
+      }
+
+      .run-summary.failed {
+        color: var(--danger-text);
+      }
+
+      .run-summary.running {
+        color: var(--accent);
+      }
+
+      .run-summary.blocked {
+        color: var(--warn-text);
+      }
+
       .icon {
         display: inline-flex;
         width: 0.95rem;
@@ -848,6 +882,51 @@
 
         .overview-recent-run-title {
           text-decoration: underline;
+        }
+
+        #workflows-catalog :is(table, thead, tbody) {
+          display: block;
+        }
+
+        #workflows-catalog tr {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          align-items: center;
+          gap: 10px;
+          padding-block: 14px;
+          border-bottom: 1px solid var(--line);
+          overflow-wrap: anywhere;
+        }
+
+        #workflows-catalog :is(th, td) {
+          border: 0;
+          padding: 0;
+        }
+
+        #workflows-catalog tbody tr:last-child {
+          border: 0;
+          padding-bottom: 0;
+        }
+
+        #workflows-catalog th:last-child {
+          display: none;
+        }
+
+        #workflows-catalog td:last-child {
+          grid-area: 1 / 2;
+        }
+
+        #workflows-catalog td[data-label] {
+          grid-column: 1 / -1;
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: space-between;
+          gap: 4px;
+        }
+
+        #workflows-catalog td[data-label]::before {
+          content: attr(data-label);
+          color: var(--muted);
         }
 
         .nav a,

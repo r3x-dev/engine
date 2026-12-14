@@ -45,13 +45,36 @@ module R3x
         )
       end
 
-      def dashboard_run_link(run)
-        link_to workflow_run_path(run.fetch(:job_id)) do
-          safe_join([
-            dashboard_status_pill(run.fetch(:status), error: run[:error]),
-            tag.div(dashboard_timestamp(run.fetch(:recorded_at)), class: "meta"),
-          ])
+      def dashboard_result_link(run)
+        return tag.span("No result", class: "muted") unless run
+
+        failed = run.fetch(:status) == "failed"
+        title = dashboard_error_summary(run[:error]) if run[:error].present?
+        link_to workflow_run_path(run.fetch(:job_id)), class: "run-summary #{run.fetch(:status)}", title: do
+          label = failed ? dashboard_icon_label(:failure, "Failed") : dashboard_icon_label(:success, "Succeeded")
+          safe_join([label, dashboard_summary_time(run.fetch(:recorded_at))], " ")
         end
+      end
+
+      def dashboard_current_run(workflow)
+        run = workflow.fetch(:current)
+        return tag.span("—", class: "muted", title: "No unfinished runs") unless run
+
+        status = run.fetch(:status)
+        icon = { "running" => :launch, "sleeping" => :sleep }.fetch(status, :history)
+        wake_up = status == "sleeping" && run[:scheduled_at]&.future?
+        parts = [dashboard_icon_label(icon, wake_up ? "Sleeping until" : dashboard_status_label(status))]
+        parts << dashboard_summary_time(run.fetch(:scheduled_at)) if wake_up || status == "scheduled"
+        others = workflow.fetch(:unfinished_count) - 1
+        parts << tag.span("+#{others}", title: pluralize(others, "other unfinished run")) if others.positive?
+
+        link_to safe_join(parts, " "), workflow_run_path(run.fetch(:job_id)), class: "run-summary #{status}"
+      end
+
+      def dashboard_summary_time(time)
+        local = dashboard_display_time(time)
+        format = local.to_date == local.time_zone.today ? "%H:%M" : "%d %b %H:%M"
+        time_tag(local, local.strftime(format), datetime: local.iso8601, title: dashboard_timestamp_text(local))
       end
 
       def dashboard_optional_timestamp(time, fallback:)
@@ -185,9 +208,12 @@ module R3x
       def dashboard_icon(name)
         icon_name, variant = {
           alert: ["exclamation-triangle", :outline],
+          failure: ["x-circle", :outline],
           history: ["clock", :outline],
           launch: ["play", :solid],
           logs: ["document-text", :outline],
+          sleep: ["moon", :outline],
+          success: ["check", :outline],
           workflow: ["queue-list", :outline],
         }.fetch(name)
 

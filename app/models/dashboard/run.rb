@@ -75,25 +75,27 @@ module Dashboard
           .order(Arel.sql("#{recorded_at_sql} DESC"), id: :desc).limit(limit)
       end
 
-      def latest_activity_candidates(class_names:)
-        visible_class_names = Array(class_names).compact_blank
-        return [] if visible_class_names.empty?
-
+      def summary_candidates(class_names:)
         # GoodJob keeps all attempts for an Active Job ID on one job row.
-        dashboard_visible(visible_class_names)
-          .select("DISTINCT ON (job_class) good_jobs.*")
-          .order(:job_class, Arel.sql("#{recorded_at_sql} DESC"), id: :desc)
+        group = <<~SQL.squish
+          CASE
+            WHEN finished_at IS NOT NULL THEN 'completed'
+            WHEN performed_at IS NOT NULL THEN 'running'
+            ELSE 'waiting'
+          END
+        SQL
+        dashboard_visible(class_names)
+          .select(
+            "DISTINCT ON (job_class, #{group}) good_jobs.*",
+            "COUNT(*) OVER (PARTITION BY job_class, #{group}) AS group_size",
+            failure_backtrace_sql,
+          )
+          .order(:job_class, Arel.sql("#{group}, #{recorded_at_sql} DESC"), id: :desc)
           .includes(:waiting_claim)
       end
 
       def outcome_window
         GoodJob.configuration.cleanup_preserved_jobs_before_seconds_ago.seconds
-      end
-
-      def latest_outcome_candidates(class_names:)
-        dashboard_visible(class_names).where("finished_at > ?", outcome_window.ago)
-          .select("DISTINCT ON (job_class) good_jobs.*", failure_backtrace_sql)
-          .order(:job_class, finished_at: :desc, id: :desc)
       end
 
       def active_during(time_range)

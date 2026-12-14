@@ -241,6 +241,42 @@ class DashboardTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "an older sleeping run stays visible beside a newer failure" do
+    @job.update!(error: "could not deliver")
+    sleeping = DashboardJobRows.create_job!(
+      job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [@trigger], created_at: 20.minutes.ago, scheduled_at: 10.minutes.from_now,
+    )
+    sleeping.update!(serialized_params: sleeping.serialized_params.merge("resumptions" => 1), updated_at: 5.minutes.ago)
+
+    get "/workflows"
+
+    assert_select "#workflows-catalog tbody a[href=?]", "/workflow-runs/#{sleeping.id}", text: /Sleeping until/ do
+      assert_select "time[datetime=?]", sleeping.scheduled_at.iso8601
+    end
+    assert_select "#workflows-catalog tbody a[href=?]", "/workflow-runs/#{@job.id}", text: /Failed/, count: 1
+
+    get "/"
+
+    assert_select "#needs-attention" do
+      assert_select "a[href=?]", "/workflow-runs/#{sleeping.id}", text: /Sleeping/
+      assert_select "a[href=?]", "/workflow-runs/#{@job.id}", text: "Latest failure"
+    end
+  end
+
+  test "now highlights a running job and counts only other unfinished runs" do
+    running = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], performed_at: 1.minute.ago)
+    DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [])
+    DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], scheduled_at: 1.hour.from_now)
+
+    get "/workflows"
+
+    assert_select "tbody a[href=?]", "/workflow-runs/#{running.id}", text: /Running\s*\+2/
+
+    get "/workflows/test_workflow"
+
+    assert_select ".stats a[href=?]", "/workflow-runs/#{running.id}", text: /Running\s*\+2/
+  end
+
   test "root overview shows a GoodJob failure and its execution backtrace" do
     failed_job = DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME,
@@ -296,7 +332,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_includes response.body, "Overview"
       assert_includes response.body, "View all runs"
-      assert_includes response.body, "Latest activity"
+      assert_select ".stats .stat", text: /Now\s*—/
       assert_includes response.body, "Last result"
       assert_includes response.body, "Triggers"
       assert_includes response.body, @trigger
@@ -321,7 +357,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "/workflow-runs/#{failed_job.id}"
   end
 
-  test "workflows index links last run to run details when the latest run failed" do
+  test "workflows index links the failed result once when nothing is in progress" do
     failed_job = DashboardJobRows.create_job!(
       job_class_name: WORKFLOW_JOB_CLASS_NAME,
       arguments: [@trigger],
@@ -335,13 +371,15 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_includes response.body, "Failed"
     assert_includes response.body, 'title="boom"'
-    assert_includes response.body, "/workflow-runs/#{failed_job.id}"
+    assert_select "tbody a[href=?]", "/workflow-runs/#{failed_job.id}", count: 1
+    assert_select "tbody td", text: "—"
   end
 
   test "workflows index renders sortable headers with anchored links" do
     get "/workflows"
 
     assert_response :success
+    assert_equal ["Workflow", "Last result", "Now", "Next trigger", "Action"], css_select("thead th").map { |header| header.text.strip }
     assert_includes response.body, 'id="workflows-catalog"'
     assert_includes response.body, 'href="/workflows?direction=asc&amp;sort=workflow#workflows-catalog"'
     assert_includes response.body, 'href="/workflows?direction=desc&amp;sort=health#workflows-catalog"'

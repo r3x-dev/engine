@@ -181,12 +181,16 @@ generation, SQL queries, and log reads. Existing project instructions and valida
 The default web surface is server-rendered and intentionally small:
 
 - `/` shows the workflow overview and recent runtime state
-- `/workflows` shows each workflow’s latest activity and last completed result
+- `/workflows` shows each workflow’s last completed result, unfinished runs and next trigger
 - `/workflow-runs` shows recent runs inside the GoodJob retention window
 
-**Needs attention** lists workflows whose last completed run failed. A queued
-or running replacement appears under **Latest activity**. Its result counts
-once it finishes. Results use the same time window for failures and successes,
+**Now** links to a running job first, otherwise to the most recent unfinished
+run. A number such as **+2** means two other runs are unfinished. The time
+beside **Sleeping** belongs to that run. **Next trigger** schedules a new one.
+
+**Needs attention** lists workflows whose **Last result** was a failure.
+Starting another run leaves the alert visible until a run succeeds or the
+result expires. Results use the same time window for failures and successes,
 based on GoodJob’s configured cleanup age for successful jobs. Older failures
 remain in history without becoming active alerts when successful runs expire.
 **No result** means no completed run was found in that window.
