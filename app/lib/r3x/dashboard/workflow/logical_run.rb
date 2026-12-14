@@ -15,7 +15,6 @@ module R3x
             active_job_id: job.active_job_id,
             enqueued_at: job.created_at,
             finished_at: (job.status == "finished") ? job.finished_at : nil,
-            scheduled_at: job.scheduled_at,
             started_at: job.started_at,
             trigger_key: job.trigger_key,
             trigger_payload: job.trigger_payload,
@@ -33,6 +32,7 @@ module R3x
             queue_name: job.queue_name,
             recorded_at: job.recorded_at,
             resumptions: job.observed_resumptions,
+            scheduled_at: job.scheduled_at,
             status: job.status,
             workflow_key:,
           }

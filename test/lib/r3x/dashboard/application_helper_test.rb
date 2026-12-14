@@ -25,6 +25,13 @@ module R3x
         assert_includes dashboard_log_time(Time.zone.parse("2026-04-15T12:00:01Z")), "12:00:01"
       end
 
+      test "summary times omit the date only for today in the dashboard timezone" do
+        travel_to Time.zone.parse("2026-04-15T02:00:00Z")
+        with_env("R3X_TIMEZONE" => "America/New_York") do
+          assert_includes dashboard_summary_time(Time.current), ">22:00<"
+          assert_includes dashboard_summary_time(3.hours.from_now), ">15 Apr 01:00<"
+        end
+      end
 
       test "dashboard trigger details shows schedule details without hash as visible text" do
         rendered = dashboard_trigger_details(

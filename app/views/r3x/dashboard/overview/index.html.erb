@@ -20,7 +20,7 @@
   <div class="page-header">
     <div>
       <h3 class="section-title">Needs attention</h3>
-      <p class="section-copy">Workflows with trigger errors or a latest failed run.</p>
+      <p class="section-copy">Workflows whose last completed run in the past <%= dashboard_outcome_window %> failed.</p>
     </div>
 
     <div class="actions">
@@ -33,16 +33,20 @@
   <% else %>
     <div class="overview-needs-attention-list">
       <% @needs_attention.each do |workflow| %>
-        <% error = dashboard_structured_error(workflow.dig(:health, :detail)) %>
+        <% outcome = workflow.fetch(:outcome) %>
+        <% error = dashboard_structured_error(outcome[:error]) %>
         <article class="panel panel-nested stack overview-needs-attention-card">
           <div class="stack">
             <div class="run-heading">
               <%= link_to workflow[:title], workflow_path(workflow[:workflow_key]), class: "title-link" %>
-              <%= dashboard_health_pill(workflow[:health]) %>
+              <%= dashboard_pill("Last result failed", "danger") %>
             </div>
 
-            <% if workflow.dig(:last_run, :status) == "failed" %>
-              <%= render "r3x/dashboard/workflow_runs/rerun", run: workflow[:last_run] %>
+            <% if workflow[:current] %>
+              <div>Now <%= dashboard_current_run(workflow) %></div>
+            <% end %>
+            <% if workflow.dig(:last_run, :job_id) == outcome[:job_id] %>
+              <%= render "r3x/dashboard/workflow_runs/rerun", run: outcome %>
             <% end %>
 
             <% if error.present? %>
@@ -53,7 +57,7 @@
                   <% end %>
                 </div>
 
-                <p class="overview-error-message"><%= error[:message].presence || dashboard_error_summary(workflow.dig(:health, :detail)) %></p>
+                <p class="overview-error-message"><%= error[:message].presence || dashboard_error_summary(outcome[:error]) %></p>
 
                 <% if error[:backtrace].present? %>
                   <details class="technical-details overview-error-backtrace">
@@ -62,14 +66,14 @@
                   </details>
                 <% end %>
               </section>
-            <% elsif workflow.dig(:health, :detail).present? %>
-              <p class="overview-error-message"><%= dashboard_error_body(workflow.dig(:health, :detail)) %></p>
+            <% elsif outcome[:error].present? %>
+              <p class="overview-error-message"><%= dashboard_error_body(outcome[:error]) %></p>
             <% else %>
               <p class="meta">Inspect this workflow to review the latest runtime state.</p>
             <% end %>
 
             <div class="pill-row">
-              <%= dashboard_pill(safe_join([ "Failed", dashboard_timestamp(workflow.dig(:last_run, :recorded_at)) ], " "), "muted") %>
+              <%= dashboard_pill(safe_join([ "Failed", dashboard_timestamp(outcome[:recorded_at]) ], " "), "muted") %>
               <% if workflow[:next_trigger_at].present? %>
                 <%= dashboard_pill(safe_join([ "Next", dashboard_timestamp(workflow[:next_trigger_at]) ], " "), "muted") %>
               <% end %>
@@ -77,9 +81,7 @@
           </div>
 
           <div class="actions">
-            <% if workflow[:last_run].present? && workflow[:last_run][:status] == "failed" %>
-              <%= link_to "Latest failure", workflow_run_path(workflow[:last_run][:job_id]), class: "button subtle" %>
-            <% end %>
+            <%= link_to "Latest failure", workflow_run_path(outcome[:job_id]), class: "button subtle" %>
             <%= link_to "Open workflow", workflow_path(workflow[:workflow_key]), class: "button subtle" %>
           </div>
         </article>
