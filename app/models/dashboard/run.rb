@@ -77,20 +77,27 @@ module Dashboard
 
       def summary_candidates(class_names:)
         # GoodJob keeps all attempts for an Active Job ID on one job row.
-        group = <<~SQL.squish
-          CASE
-            WHEN finished_at IS NOT NULL THEN 'completed'
-            WHEN performed_at IS NOT NULL THEN 'running'
-            ELSE 'waiting'
-          END
-        SQL
-        dashboard_visible(class_names)
-          .select(
-            "DISTINCT ON (job_class, #{group}) good_jobs.*",
-            "COUNT(*) OVER (PARTITION BY job_class, #{group}) AS group_size",
-            failure_backtrace_sql,
-          )
-          .order(:job_class, Arel.sql("#{group}, #{recorded_at_sql} DESC"), id: :desc)
+        visible = dashboard_visible(class_names)
+        outcomes = visible.where.not(finished_at: nil)
+          .select("DISTINCT ON (job_class) good_jobs.*")
+          .order(:job_class, finished_at: :desc, id: :desc)
+
+        # Now and the latest recorded activity can point to different unfinished runs.
+        group = "PARTITION BY job_class, finished_at IS NULL"
+        activity = "#{recorded_at_sql} DESC, id DESC"
+        current = "(performed_at IS NOT NULL) DESC, #{ready_at_sql} ASC NULLS LAST, #{activity}"
+        eligible = with(candidates: [outcomes, visible.where(finished_at: nil)]).from("candidates AS good_jobs")
+        ranked = eligible.select(
+          "good_jobs.*",
+          "ROW_NUMBER() OVER (#{group} ORDER BY #{activity}) AS activity_rank",
+          "ROW_NUMBER() OVER (#{group} ORDER BY #{current}) AS current_rank",
+          "COUNT(*) OVER (#{group}) AS group_size",
+        )
+
+        from(ranked, :good_jobs)
+          .select("good_jobs.*", failure_backtrace_sql)
+          .where("activity_rank = 1 OR current_rank = 1")
+          .order(Arel.sql(current))
           .includes(:waiting_claim)
       end
 
@@ -131,6 +138,15 @@ module Dashboard
             WHEN #{continuation_pending_sql} THEN 'sleeping'
             WHEN good_jobs.scheduled_at > #{connection.quote(Time.current)} THEN 'scheduled'
             ELSE 'queued'
+          END
+        SQL
+      end
+
+      def ready_at_sql
+        # Due jobs share the same ready time. Blocked jobs have no known start time.
+        <<~SQL.squish
+          CASE WHEN finished_at IS NULL AND performed_at IS NULL AND NOT #{waiting_claim_sql}
+            THEN GREATEST(scheduled_at, #{connection.quote(Time.current)})
           END
         SQL
       end

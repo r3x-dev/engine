@@ -114,6 +114,45 @@ module R3x
         assert_equal %w[test_workflow alpha beta], Workflow::Summaries.new(sort: "last_run").all.pluck(:workflow_key)
       end
 
+      test "Now prefers work ready to run over a future schedule without changing latest activity" do
+        freeze_time
+        scheduled = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], scheduled_at: 1.day.from_now)
+        queued = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], created_at: 2.minutes.ago)
+        sleeping = DashboardJobRows.create_job!(job_class_name: "Workflows::TestWorkflow", arguments: [], scheduled_at: 1.hour.from_now)
+        sleeping.update!(serialized_params: sleeping.serialized_params.merge("resumptions" => 1))
+
+        summary = Workflow::Summaries.new.find!("test_workflow")
+
+        assert_equal queued.id, summary.dig(:current, :job_id)
+        assert_equal scheduled.id, summary.dig(:last_run, :job_id)
+        assert_equal 3, summary[:unfinished_count]
+
+        travel_to sleeping.scheduled_at
+
+        assert_equal sleeping.id, Workflow::Summaries.new.find!("test_workflow").dig(:current, :job_id)
+      end
+
+      test "Now shows the next start or wake-up and falls back to blocked work" do
+        blocked = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [])
+        DashboardJobRows.block_job!(job_id: blocked.id)
+        scheduled = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], scheduled_at: 1.day.from_now)
+        sleeping = DashboardJobRows.create_job!(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [], scheduled_at: 1.hour.from_now)
+        sleeping.update!(serialized_params: sleeping.serialized_params.merge("resumptions" => 1))
+        current = -> { Workflow::Summaries.new.find!("test_workflow").dig(:current, :job_id) }
+
+        assert_equal sleeping.id, current.call
+
+        travel_to sleeping.scheduled_at
+        sleeping.update!(finished_at: Time.current)
+
+        assert_equal scheduled.id, current.call
+
+        travel_to scheduled.scheduled_at
+        scheduled.update!(finished_at: Time.current)
+
+        assert_equal blocked.id, current.call
+      end
+
       test "last run summary follows recorded activity instead of newest enqueue time" do
         job_class_name = DashboardTestWorkflows.ensure_class("OverlapWorkflow")
 
@@ -227,6 +266,7 @@ module R3x
         summary = Workflow::Summaries.new.find!("test_workflow")
 
         assert_equal recently_ready_job.id, summary.dig(:last_run, :job_id)
+        assert_equal later_enqueued_job.id, summary.dig(:current, :job_id)
       end
 
       test "last run summary counts the final resumed execution" do
@@ -275,7 +315,8 @@ module R3x
         Workflow::Runs.stubs(:new).raises("per-workflow run lookup")
 
         summaries = ActiveRecord::Base.uncached do
-          assert_queries_match(/SELECT DISTINCT ON \(job_class,/, count: 1) do
+          # One catalog lookup and one summary query, regardless of workflow count.
+          assert_queries_match(/FROM "good_jobs"/, count: 2) do
             assert_queries_match(/FROM "r3x_recurring_tasks"/, count: 1) { Workflow::Summaries.new.all }
           end
         end

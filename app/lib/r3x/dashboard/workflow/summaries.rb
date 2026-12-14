@@ -55,7 +55,8 @@ module R3x
           completed, unfinished = runs.partition(&:finished_at)
           last_run = runs.max_by { |run| [run.recorded_at, run.id] }
           outcome = completed.max_by { |run| [run.finished_at, run.id] }
-          current = unfinished.max_by { |run| [run.performed_at ? 1 : 0, run.recorded_at, run.id] }
+          current_runs = unfinished.select { |run| run.current_rank == 1 }
+          current = current_runs.first
           trigger_entries = trigger_entries_for(workflow_key:, recurring_tasks:, last_run:)
           preferred_recurring_task = recurring_tasks.find { |task| task.direct_workflow_class_name.present? } ||
             recurring_tasks.first
@@ -71,7 +72,7 @@ module R3x
             last_run: last_run && Workflow::LogicalRun.new(job: last_run, workflow_key:).summary,
             outcome: outcome_summary(outcome, workflow_key),
             current: current && Workflow::LogicalRun.new(job: current, workflow_key:).summary,
-            unfinished_count: unfinished.sum(&:group_size),
+            unfinished_count: current_runs.sum(&:group_size),
             next_trigger_at: trigger_entries.filter_map { |entry| entry[:next_trigger_at] }.min,
             run_now_available: manual_enqueue_options.present?,
             title: workflow_key.titleize,

@@ -184,9 +184,19 @@ The default web surface is server-rendered and intentionally small:
 - `/workflows` shows each workflow’s last completed result, unfinished runs and next trigger
 - `/workflow-runs` shows recent runs inside the GoodJob retention window
 
-**Now** links to a running job first, otherwise to the most recent unfinished
-run. A number such as **+2** means two other runs are unfinished. The time
-beside **Sleeping** belongs to that run. **Next trigger** schedules a new one.
+**Now** links to one unfinished run per workflow. The first matching rule wins.
+
+1. A running job.
+2. A job ready to run, including a sleeping job whose wake-up time has arrived.
+3. The next scheduled start or wake-up, whichever comes first.
+4. A job blocked by a concurrency limit.
+
+Ties favor the most recent activity. **+2** means two other runs are unfinished.
+**Sleeping until** shows when an existing run can resume. **Next trigger**
+shows when a new run is scheduled to start.
+
+Sorting by **Now** uses the selected run’s recorded activity time. This
+selection leaves run history and the defaults for **Run now** unchanged.
 
 **Needs attention** lists workflows whose **Last result** was a failure.
 Starting another run leaves the alert visible until a run succeeds or the
