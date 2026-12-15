@@ -182,7 +182,9 @@ The default web surface is server-rendered and intentionally small:
 
 - `/` shows the workflow overview and recent runtime state
 - `/workflows` shows each workflow’s last completed result, unfinished runs and next trigger
-- `/workflow-runs` shows recent runs inside the GoodJob retention window
+- `/workflow-runs` shows retained runs in pages of 50. **Older** and **Newer**
+  keep the workflow, status and activity filters. New activity can move runs
+  between pages.
 
 **Now** links to one unfinished run per workflow. The first matching rule wins.
 
@@ -240,12 +242,16 @@ permanent receipt. Check workflow history, worker logs and delivery records
 before retrying or submitting a new request after a failure.
 
 GoodJob keeps one run ID across retries and continuations. **Sleeping** includes
-the wait before the first saved step resumes. Recent activity counts each run
+the wait before the first saved step resumes. **Recent activity (24h)** opens
+history with **Last 24 hours** selected. Both views count each run
 once per window, including a sleeping run becoming due. A future wake-up alone
 does not count. Until the worker records new activity, the sleeping run keeps
 its place in history. Its wake-up time alone cannot clear a newer failure or
 change the queue and priority used by Run now.
 
+**Last log** shows the time of the last displayed entry. **Last checked** shows
+when the server last checked the log provider. A failed refresh keeps the
+previous entries on screen until the next successful refresh or page reload.
 If the browser cannot save the log refresh setting in local storage, the
 dashboard keeps it in the current history entry across automatic reloads.
 

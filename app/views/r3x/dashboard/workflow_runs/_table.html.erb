@@ -1,9 +1,9 @@
 <% columns = local_assigns.fetch(:columns, %i[workflow result observed trigger open]) %>
 
-<div class="table-wrap">
-  <% if runs.empty? %>
-    <div class="empty"><%= local_assigns.fetch(:empty_message, "No workflow runs match the current filters.") %></div>
-  <% else %>
+<% if runs.empty? %>
+  <div class="empty"><%= local_assigns.fetch(:empty_message, "No workflow runs match the current filters.") %></div>
+<% else %>
+  <div class="table-wrap runs-table" tabindex="0" role="region" aria-label="Workflow runs">
     <table>
       <thead>
         <tr>
@@ -35,7 +35,7 @@
             <% end %>
 
             <% if columns.include?(:result) %>
-              <td>
+              <td data-label="Result">
                 <%= dashboard_status_pill(run[:status], error: run[:error]) %>
                 <% if run[:resumptions].to_i.positive? %>
                   <%= dashboard_pill("resumptions: #{run[:resumptions]}", "info") %>
@@ -44,21 +44,22 @@
             <% end %>
 
             <% if columns.include?(:observed) %>
-              <td><%= dashboard_timestamp(run[:recorded_at]) %></td>
+              <td data-label="Observed"><%= dashboard_timestamp(run[:recorded_at]) %></td>
             <% end %>
 
             <% if columns.include?(:trigger) %>
-              <td><code title="<%= run[:trigger_key] %>"><%= dashboard_run_trigger_label(run) %></code></td>
+              <td data-label="Trigger"><code title="<%= run[:trigger_key] %>"><%= dashboard_run_trigger_label(run) %></code></td>
             <% end %>
 
             <% if columns.include?(:open) %>
               <td>
-                <%= link_to "Open run", workflow_run_path(run[:job_id]), class: "button subtle" %>
+                <%= link_to "Open run", workflow_run_path(run[:job_id]), class: "button subtle",
+                            aria: { label: "Open run for #{run[:workflow_title]} (#{run[:job_id].to_s.first(8)})" } %>
               </td>
             <% end %>
           </tr>
         <% end %>
       </tbody>
     </table>
-  <% end %>
-</div>
+  </div>
+<% end %>

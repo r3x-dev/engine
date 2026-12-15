@@ -1,4 +1,4 @@
-<% content_for :title, @workflow[:title] %>
+<% content_for :title, "Workflow · #{@workflow[:title]}" %>
 
 <nav class="breadcrumbs" aria-label="Breadcrumb">
   <%= link_to "Overview", root_path %>
@@ -86,38 +86,42 @@
     <p class="section-copy">Schedules and runtime state.</p>
   </div>
 
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Trigger</th>
-          <th>Next</th>
-          <th>State</th>
-        </tr>
-      </thead>
-      <tbody>
-        <% @workflow[:trigger_entries].each do |trigger_entry| %>
+  <% if @workflow[:trigger_entries].empty? %>
+    <p class="empty"><%= ::Dashboard::Schedules.unavailable ? "Schedules unavailable." : "No scheduled triggers." %></p>
+  <% else %>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Triggers">
+      <table>
+        <thead>
           <tr>
-            <td>
-              <div><strong><%= dashboard_trigger_kind(trigger_entry) %></strong></div>
-              <div class="meta"><code><%= dashboard_trigger_details(trigger_entry) %></code></div>
-            </td>
-
-            <td><%= dashboard_next_trigger(trigger_entry[:next_trigger_at]) %></td>
-
-            <td>
-              <div class="pill-row">
-                <%= dashboard_pill(trigger_entry[:mode].to_s.humanize, "muted") %>
-                <% if trigger_entry[:queue_name].present? %>
-                  <%= dashboard_pill(safe_join([ "Queue", content_tag(:code, trigger_entry[:queue_name]) ], " "), "muted") %>
-                <% end %>
-              </div>
-            </td>
+            <th>Trigger</th>
+            <th>Next</th>
+            <th>State</th>
           </tr>
-        <% end %>
-      </tbody>
-    </table>
-  </div>
+        </thead>
+        <tbody>
+          <% @workflow[:trigger_entries].each do |trigger_entry| %>
+            <tr>
+              <td>
+                <div><strong><%= dashboard_trigger_kind(trigger_entry) %></strong></div>
+                <div class="meta"><code><%= dashboard_trigger_details(trigger_entry) %></code></div>
+              </td>
+
+              <td><%= dashboard_next_trigger(trigger_entry[:next_trigger_at]) %></td>
+
+              <td>
+                <div class="pill-row">
+                  <%= dashboard_pill(trigger_entry[:mode].to_s.humanize, "muted") %>
+                  <% if trigger_entry[:queue_name].present? %>
+                    <%= dashboard_pill(safe_join([ "Queue", content_tag(:code, trigger_entry[:queue_name]) ], " "), "muted") %>
+                  <% end %>
+                </div>
+              </td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
 </section>
 
 <% if @enqueue_requests.any? %>
@@ -125,7 +129,7 @@
     <details class="technical-details">
       <summary>Run requests</summary>
       <p class="section-copy">Latest 10 dashboard requests. Admitted means queued for execution; check Recent runs for the workflow result.</p>
-      <div class="table-wrap">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Run requests">
         <table>
           <thead><tr><th>Request</th><th>Requested</th><th>State</th></tr></thead>
           <tbody>

@@ -23,10 +23,21 @@ function dashboard(status = "sleeping", refreshable = true, selected = "30s", st
   let nextTimer = 0
   let listener
   let reloads = 0
-  let currentPanel = makePanel(status, refreshable)
+  const currentPanel = makePanel(status, refreshable)
+
+  function content(text = "") {
+    return {
+      childNodes: [text],
+      isEqualNode(other) { return this.childNodes[0] === other.childNodes[0] },
+      replaceChildren(...children) { this.childNodes = children }
+    }
+  }
 
   function makePanel(status, refreshable) {
-    const elements = { select: {}, indicator: { dataset: {} }, status: {}, lastUpdated: {} }
+    const elements = {
+      select: {}, indicator: { dataset: {} }, status: {}, error: { textContent: "" },
+      list: content("first"), checked: content(), latest: content()
+    }
     return {
       dataset: { r3xLogRefresh: String(refreshable), r3xRunStatus: status, r3xLogRefreshUrl: "/logs" },
       elements,
@@ -34,12 +45,11 @@ function dashboard(status = "sleeping", refreshable = true, selected = "30s", st
         if (selector.includes("refresh-select")) return refreshable ? elements.select : null
         if (selector.includes("live-indicator")) return elements.indicator
         if (selector.includes("refresh-status")) return elements.status
-        if (selector.includes("last-updated")) return elements.lastUpdated
+        if (selector === ".log-error") return elements.error
+        if (selector === ".log-list") return elements.list
+        if (selector === ".log-checked") return elements.checked
+        if (selector === ".log-latest") return elements.latest
         return null
-      },
-      set outerHTML(html) {
-        const next = JSON.parse(html)
-        currentPanel = makePanel(next.status, next.refreshable)
       }
     }
   }
@@ -60,6 +70,15 @@ function dashboard(status = "sleeping", refreshable = true, selected = "30s", st
     }
   }
   vm.runInNewContext(script, {
+    DOMParser: class {
+      parseFromString(html) {
+        const next = JSON.parse(html)
+        const panel = makePanel(next.status, next.refreshable)
+        panel.elements.error.textContent = next.error
+        panel.elements.list.replaceChildren("second")
+        return { getElementById: () => panel }
+      }
+    },
     document,
     history,
     localStorage,
@@ -89,11 +108,29 @@ function dashboard(status = "sleeping", refreshable = true, selected = "30s", st
       timers.delete(id)
       return timer.callback()
     },
-    respond(index, status = "sleeping", refreshable = true) {
-      requests[index].resolve({ ok: true, text: async () => JSON.stringify({ status, refreshable }) })
+    respond(index, status = "sleeping", refreshable = true, error = "") {
+      requests[index].resolve({ ok: true, text: async () => JSON.stringify({ status, refreshable, error }) })
     }
   }
 }
+
+test("a provider failure preserves logs and recovery keeps the focused control and scroll container", async () => {
+  const app = dashboard()
+  const { select, list } = app.panel.elements
+  const failed = app.tick()
+  app.respond(0, "sleeping", true, "Log query failed")
+  await failed
+  assert.equal(app.panel.elements.status.textContent, "Retrying")
+  assert.equal(app.panel.elements.list.childNodes[0], "first")
+  const recovery = app.tick()
+  app.respond(1)
+  await recovery
+  assert.equal(app.panel.elements.select, select)
+  assert.equal(app.panel.elements.list, list)
+  assert.equal(list.childNodes[0], "second")
+  assert.equal(app.panel.elements.error.textContent, "")
+  assert.equal(app.panel.elements.status.textContent, "Live")
+})
 
 test("the stored preference determines the initial controls and timer", () => {
   for (const [stored, value, delay] of [["off", "off", null], ["on", "5s", 5000], ["invalid", "30s", 30000], ["5m", "5m", 300000]]) {

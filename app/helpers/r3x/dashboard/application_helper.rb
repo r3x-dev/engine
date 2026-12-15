@@ -226,10 +226,12 @@ module R3x
         safe_join([dashboard_icon(name), content_tag(:span, text)], " ")
       end
 
-      def dashboard_run_filter_path(status:, workflow_key: nil)
+      def dashboard_run_filter_path(status:, workflow_key:, activity:, page: 1)
         params = {}
         params[:workflow] = workflow_key if workflow_key.present?
         params[:status] = status if status.present?
+        params[:activity] = activity if activity.present?
+        params[:page] = page if page > 1
 
         workflow_runs_path(params)
       end

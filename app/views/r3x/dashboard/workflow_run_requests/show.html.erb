@@ -1,5 +1,5 @@
 <% title = (@workflow_key || @request.workflow_key).titleize %>
-<% content_for :title, title %>
+<% content_for :title, "Run request #{@request.id.to_s.first(8)} · #{title}" %>
 <% status = @request.status %>
 <% failure = @request.failure_details %>
 

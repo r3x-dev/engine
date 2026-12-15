@@ -34,6 +34,8 @@ class DashboardTest < ActionDispatch::IntegrationTest
     get "/"
 
     assert_response :success
+    assert_select 'html[lang="en"] main#main'
+    assert_select 'nav[aria-label="Primary"] a[aria-current="page"]', text: /Overview/
     assert_includes response.body, "R3x Dashboard"
     assert_includes response.body, "Overview"
     assert_includes response.body, "Needs attention"
@@ -45,17 +47,14 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_select 'link[rel="icon"][href^="data:image/svg+xml;base64,"]', count: 1
   end
 
-  test "root overview links mobile recent runs directly to run details" do
+  test "recent runs identify the run link and label compact cells" do
     get "/"
 
     assert_response :success
-    assert_select ".overview-recent-runs-table tbody tr", count: 1
-    assert_select ".overview-recent-runs-list > li", count: 1 do
-      assert_select "a[href=?]", "/workflow-runs/#{@job.id}", count: 1 do
-        assert_select ".overview-recent-run-title", text: "Test Workflow"
-        assert_select ".pill-row", text: /Finished/
-        assert_select ".meta", text: /\d{2}:\d{2}/
-      end
+    assert_select ".overview-recent-runs-table tbody tr", count: 1 do
+      assert_select "a[href=?][aria-label=?]", "/workflow-runs/#{@job.id}", "Open run for Test Workflow (4595d6c0)"
+      assert_select "td[data-label=Result]", text: /Finished/
+      assert_select "td[data-label=Observed] time"
     end
   end
 
@@ -67,7 +66,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select ".overview-recent-runs .empty", count: 1,
       text: "No recent workflow runs are visible yet."
-    assert_select ".overview-recent-runs-list", count: 0
     assert_select ".overview-recent-runs-table", count: 0
   end
 
@@ -742,6 +740,21 @@ class DashboardTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "log query limit remains visible when every entry is filtered out" do
+    with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
+      limit = R3x::Dashboard::Logs::RUN_LOG_LIMIT
+      entry = MultiJSON.generate("_time" => "2026-04-15T12:00:01Z", "level" => "trace", "_msg" => "unsupported level")
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
+        .to_return(status: 200, body: "#{entry}\n" * limit)
+
+      get "/workflow-runs/#{@job.id}/logs"
+
+      assert_response :success
+      assert_select ".log-list .meta", text: "Query limit reached (#{limit} entries). Some logs may be missing."
+      assert_select ".log-list .log-entry, .log-list .empty", count: 0
+    end
+  end
+
   test "workflow run detail renders logs immediately when configured" do
     with_env("R3X_LOGS_PROVIDER" => "victorialogs", "R3X_VICTORIA_LOGS_URL" => "http://victoria-logs.test:9428") do
       stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query")
@@ -776,7 +789,15 @@ class DashboardTest < ActionDispatch::IntegrationTest
 
       assert_response :success
       assert_includes response.body, "Waiting for first log line..."
-      assert_includes response.body, "Last updated --:--:--"
+      assert_select ".log-latest", text: "Last log --:--:--"
+      assert_select ".log-checked time[datetime]"
+
+      stub_request(:post, "http://victoria-logs.test:9428/select/logsql/query").to_timeout
+      get "/workflow-runs/#{running_job.id}/logs"
+
+      assert_response :success
+      assert_select ".log-error", text: /Log query failed/
+      assert_select "[data-r3x-log-refresh-status]", text: "Retrying"
     end
   end
 
@@ -801,7 +822,6 @@ class DashboardTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "data-r3x-log-live-indicator"
       assert_includes response.body, "Live"
       assert_includes response.body, 'value="30s" selected="selected"'
-      assert_includes response.body, "data-r3x-log-last-updated"
       assert_includes response.body, "Waiting for first log line..."
       assert_includes response.body, "/workflow-runs/#{queued_job.id}/logs"
     end
@@ -835,8 +855,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "data-r3x-log-live-indicator"
       assert_includes response.body, "Live"
       assert_includes response.body, 'value="30s" selected="selected"'
-      assert_includes response.body, "data-r3x-log-last-updated"
-      assert_includes response.body, "12:00:01"
+      assert_select ".log-latest time", text: "12:00:01"
       assert_includes response.body, "/workflow-runs/#{running_job.id}/logs"
       assert_includes response.body, "Still working"
     end

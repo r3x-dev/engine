@@ -6,9 +6,14 @@ module R3x
       def index
         @workflow_filter = params[:workflow].presence
         @status_filter = params[:status].presence
+        @activity_filter = "24h" if params[:activity] == "24h"
+        @page_number = params[:page].to_s.to_i.clamp(1, 2**31 - 1)
         @workflow_options = Workflow::Catalog.new.all
         @statuses = Workflow::Runs.statuses
-        @runs = Workflow::Runs.new(workflow_key: @workflow_filter, status: @status_filter).all
+        history = Workflow::Runs.new(workflow_key: @workflow_filter, status: @status_filter)
+        page = history.page(@page_number, recent_activity: @activity_filter.present?)
+        @runs = page.fetch(:runs)
+        @has_older_runs = page.fetch(:older)
       end
 
       def show

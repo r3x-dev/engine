@@ -6,9 +6,9 @@
 
     <% if local_assigns[:refreshable] %>
       <div class="actions log-actions">
-        <span class="pill info log-live-indicator" data-r3x-log-live-indicator data-state="idle" aria-live="polite">
+        <span class="pill info log-live-indicator" data-r3x-log-live-indicator data-state="idle">
           <span class="log-live-dot" aria-hidden="true"></span>
-          <span class="log-live-label" data-r3x-log-refresh-status>Live</span>
+          <span class="log-live-label" data-r3x-log-refresh-status><%= logs[:error].present? ? "Retrying" : "Live" %></span>
         </span>
         <div class="log-refresh-control">
           <select class="log-refresh-select" data-r3x-log-refresh-select aria-label="Auto-refresh">
@@ -19,21 +19,22 @@
             <option value="5m">5m</option>
           </select>
         </div>
-        <span class="meta log-last-updated" data-r3x-log-last-updated>
-          Last updated <%= logs[:entries].last&.dig(:time).present? ? dashboard_log_time(logs[:entries].last[:time]) : "--:--:--" %>
-        </span>
+        <span class="meta log-latest">Last log <%= dashboard_log_time(logs[:entries].last&.dig(:time)) %></span>
+        <span class="meta log-checked">Last checked <%= dashboard_log_time(Time.current) %></span>
       </div>
     <% end %>
   </div>
 
-  <% if !logs[:configured] %>
-    <div class="empty">Configure <code>R3X_LOGS_PROVIDER</code> to enable dashboard log queries.</div>
-  <% elsif logs[:error].present? %>
-    <div class="empty">Log query failed: <%= logs[:error] %></div>
-  <% elsif logs[:entries].empty? %>
-    <div class="empty"><%= dashboard_log_state_empty_message(refreshable: local_assigns[:refreshable], empty_message: local_assigns.fetch(:empty_message)) %></div>
-  <% else %>
-    <div class="log-list">
+  <div class="log-error" role="status"><%= "Log query failed: #{logs[:error]}" if logs[:error].present? %></div>
+  <div class="log-list" tabindex="0" role="region" aria-label="Log entries">
+    <% if !logs[:configured] %>
+      <div class="empty">Configure <code>R3X_LOGS_PROVIDER</code> to enable dashboard log queries.</div>
+    <% elsif logs[:error].blank? && logs[:entries].empty? && !logs[:limit_reached] %>
+      <div class="empty"><%= dashboard_log_state_empty_message(refreshable: local_assigns[:refreshable], empty_message: local_assigns.fetch(:empty_message)) %></div>
+    <% else %>
+      <% if logs[:limit_reached] %>
+        <p class="meta">Query limit reached (<%= R3x::Dashboard::Logs::RUN_LOG_LIMIT %> entries). Some logs may be missing.</p>
+      <% end %>
       <% logs[:entries].each do |entry| %>
         <% level_tone = dashboard_log_level_tone(entry[:level]) %>
         <div class="log-entry log-entry-<%= entry[:level] %>">
@@ -42,6 +43,6 @@
           <span class="log-message"><%= entry[:message] %></span>
         </div>
       <% end %>
-    </div>
-  <% end %>
+    <% end %>
+  </div>
 </section>

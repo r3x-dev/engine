@@ -1,4 +1,4 @@
-<% content_for :title, @run[:workflow_title] %>
+<% content_for :title, "Run #{@run[:job_id].to_s.first(8)} · #{@run[:workflow_title]}" %>
 
 <%
   trigger_key = @run[:trigger_key]

@@ -3,14 +3,13 @@
 module R3x
   module Dashboard
     class Overview
-      ACTIVITY_WINDOW = 24.hours
       RECENT_RUN_LIMIT = 10
 
       def summary_cards
         counts = run_counts
         attention_count = needs_attention.size
         running_count = counts.running_count
-        recent_activity_count = counts.recent_activity_count(window: ACTIVITY_WINDOW)
+        recent_activity_count = counts.recent_activity_count(window: Workflow::Runs::ACTIVITY_WINDOW)
 
         [
           {
@@ -27,7 +26,7 @@ module R3x
           },
           {
             count: recent_activity_count,
-            href: workflow_runs_path,
+            href: workflow_runs_path(activity: "24h"),
             label: "Recent activity (24h)",
             note: (recent_activity_count == 1) ? "visible run in the last day" : "visible runs in the last day",
           },
