@@ -42,6 +42,7 @@ module R3x
 
         assert_not result[:configured]
         assert_empty result[:entries]
+        assert_not result.fetch(:truncated)
       end
 
       test "returns unavailable state when provider-specific config is missing" do
@@ -51,6 +52,7 @@ module R3x
 
         assert_not result[:configured]
         assert_empty result[:entries]
+        assert_not result.fetch(:truncated)
       end
 
       test "unsupported provider is enabled but not configured" do
@@ -84,6 +86,57 @@ module R3x
         assert_not_includes client.calls.first[:query], '_msg:"r3x.run_active_job_id=aj-123"'
         assert_includes client.calls.first[:query], "exception_class"
         assert_includes client.calls.first[:query], "trace"
+        assert_includes client.calls.first[:query], "| sort by (_time desc) limit 151"
+        assert_equal 151, client.calls.first[:limit]
+        assert_equal run[:enqueued_at], client.calls.first[:start_at]
+        assert_equal run[:finished_at], client.calls.first[:end_at]
+      end
+
+      [150, 151, 200].each do |record_count|
+        test "run logs show the latest 150 of #{record_count} records in chronological order" do
+          started_at = Time.zone.parse("2026-04-15T12:00:00Z")
+          entries = record_count.downto(1).map do |number|
+            {
+              "_time" => (started_at + number.seconds).iso8601,
+              "_msg"  => "Entry #{number}",
+              "level" => number == record_count ? "error" : "info",
+            }
+          end
+          client = FakeLogsClient.new(entries: entries.first(151))
+          Logs.stubs(logs_client: client)
+
+          result = Logs.run_logs(active_job_id: "aj-123", enqueued_at: started_at)
+
+          assert_nil result[:error]
+          assert_equal ((record_count - 149)..record_count).map { |number| "Entry #{number}" }, result[:entries].map { |entry| entry[:message] }
+          assert_equal "error", result[:entries].last[:level]
+          assert_equal record_count > 150, result.fetch(:truncated)
+          assert_includes client.calls.first[:query], "| sort by (_time desc) limit 151"
+          assert_equal 151, client.calls.first[:limit]
+        end
+      end
+
+      test "run logs detect truncation before discarding malformed entries" do
+        entries = Array.new(151) { { "level" => "trace", "_msg" => "Malformed entry" } }
+        client = FakeLogsClient.new(entries:)
+        Logs.stubs(logs_client: client)
+
+        result = Logs.run_logs(active_job_id: "aj-123")
+
+        assert_nil result[:error]
+        assert_empty result[:entries]
+        assert result.fetch(:truncated)
+      end
+
+      test "run logs do not report truncation for an empty result" do
+        client = FakeLogsClient.new
+        Logs.stubs(logs_client: client)
+
+        result = Logs.run_logs(active_job_id: "aj-123")
+
+        assert_nil result[:error]
+        assert_empty result[:entries]
+        assert_not result.fetch(:truncated)
       end
 
       test "run logs read collector-extracted structured fields" do
@@ -242,7 +295,7 @@ module R3x
           { "_time" => "2026-04-15T12:00:02Z", "_msg" => MultiJSON.generate("level" => "warn", "message" => "Retry scheduled after timeout") },
           { "_time" => "2026-04-15T12:00:03Z", "_msg" => MultiJSON.generate("level" => "info", "message" => "Workflow run completed") },
           { "_time" => "2026-04-15T12:00:04Z", "_msg" => MultiJSON.generate("level" => "debug", "message" => "Still working") },
-        ])
+        ].reverse)
 
         run = {
           active_job_id: "aj-123",
@@ -260,7 +313,7 @@ module R3x
         client = FakeLogsClient.new(entries: [
           { "_time" => "2026-04-15T12:00:01Z", "_msg" => "not json at all" },
           { "_time" => "2026-04-15T12:00:02Z", "_msg" => MultiJSON.generate("level" => "info", "message" => "valid line") },
-        ])
+        ].reverse)
 
         run = {
           active_job_id: "aj-123",
@@ -284,7 +337,7 @@ module R3x
         client = FakeLogsClient.new(entries: [
           { "_time" => "2026-04-15T12:00:01Z", "_msg" => raw_message },
           { "_time" => "2026-04-15T12:00:02Z", "_msg" => MultiJSON.generate("level" => "info", "message" => "valid line") },
-        ])
+        ].reverse)
 
         run = {
           active_job_id: "aj-123",
@@ -307,7 +360,7 @@ module R3x
         client = FakeLogsClient.new(entries: [
           { "_time" => "2026-04-15T12:00:01Z", "_msg" => MultiJSON.generate("level" => "trace", "message" => "bad level") },
           { "_time" => "2026-04-15T12:00:02Z", "_msg" => MultiJSON.generate("level" => "info", "message" => "valid line") },
-        ])
+        ].reverse)
 
         run = {
           active_job_id: "aj-123",
@@ -449,6 +502,7 @@ module R3x
 
         assert result[:configured]
         assert_equal "Unsupported logs provider: unknown", result[:error]
+        assert_not result.fetch(:truncated)
       end
 
       test "returns provider error when query fails" do
@@ -459,6 +513,7 @@ module R3x
 
         assert result[:configured]
         assert_equal "boom", result[:error]
+        assert_not result.fetch(:truncated)
       end
     end
   end
