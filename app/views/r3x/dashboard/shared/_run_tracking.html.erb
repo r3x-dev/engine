@@ -30,6 +30,9 @@
   if (!tracker) return
 
   const message = tracker.querySelector("[data-r3x-run-tracking-message]")
+  const announce = (text) => {
+    if (message.textContent !== text) message.textContent = text
+  }
   const schedule = () => setTimeout(refresh, 3000)
 
   async function refresh() {
@@ -58,9 +61,9 @@
         window.location.reload()
         return
       }
-      message.textContent = "Updates automatically."
+      announce("Updates automatically.")
     } catch (_) {
-      message.textContent = "Could not update status. Retrying…"
+      announce("Could not update status. Retrying…")
     } finally {
       clearTimeout(timeout)
     }

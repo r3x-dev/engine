@@ -8,7 +8,7 @@
 
 <section class="stats">
   <% @summary_cards.each do |card| %>
-    <%= link_to card[:href], class: "stat stat-link" do %>
+    <%= link_to card[:href], class: class_names("stat stat-link", attention: card[:href] == "#needs-attention" && card[:count].positive?) do %>
       <span class="label"><%= card[:label] %></span>
       <strong><%= card[:count] %></strong>
       <span class="meta"><%= card[:note] %></span>
@@ -108,19 +108,5 @@
     <div class="overview-recent-runs-table">
       <%= render "r3x/dashboard/workflow_runs/table", runs: @recent_runs %>
     </div>
-
-    <ul class="overview-recent-runs-list" role="list">
-      <% @recent_runs.each do |run| %>
-        <li>
-          <%= link_to workflow_run_path(run[:job_id]), class: "overview-recent-run-link" do %>
-            <strong class="overview-recent-run-title"><%= run[:workflow_title] %></strong>
-            <span class="pill-row">
-              <%= dashboard_status_pill(run[:status], error: run[:error]) %>
-              <span class="meta"><%= dashboard_timestamp(run[:recorded_at]) %></span>
-            </span>
-          <% end %>
-        </li>
-      <% end %>
-    </ul>
   <% end %>
 </section>

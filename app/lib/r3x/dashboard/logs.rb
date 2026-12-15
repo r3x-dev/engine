@@ -60,6 +60,7 @@ module R3x
 
         {
           configured: true,
+          limit_reached: raw_entries.size >= limit,
           entries: raw_entries.filter_map { |entry| normalize_entry(entry, context:) },
           error: nil,
           provider: provider_name,

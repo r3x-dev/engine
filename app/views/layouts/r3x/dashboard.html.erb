@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
   <head>
     <title><%= content_for?(:title) ? yield(:title) : "R3x Dashboard" %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -40,6 +40,16 @@
 
       a {
         color: inherit;
+      }
+
+      .skip-link:not(:focus) {
+        position: absolute;
+        clip-path: inset(50%);
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
       }
 
       .shell {
@@ -237,6 +247,15 @@
         border-color: var(--line-strong);
       }
 
+      .stat.attention {
+        border-color: var(--danger-text);
+        background: var(--danger-bg);
+      }
+
+      .stat.attention strong {
+        color: var(--danger-text);
+      }
+
       .stat strong {
         display: block;
       }
@@ -261,6 +280,7 @@
 
       .stack {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 12px;
       }
 
@@ -406,16 +426,22 @@
         margin: 0;
       }
 
-      .overview-recent-runs {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .overview-recent-runs-list {
-        display: none;
-      }
-
       .table-wrap {
         overflow-x: auto;
+      }
+
+      @media (width > 760px) {
+        .runs-table:has(tr:nth-child(11)) {
+          max-height: 75vh;
+          scroll-padding-top: 3rem;
+        }
+
+        .runs-table th {
+          position: sticky;
+          top: 0;
+          background: var(--panel);
+          z-index: 1;
+        }
       }
 
       table {
@@ -685,6 +711,7 @@
 
       .failure-summary {
         display: grid;
+        overflow-wrap: anywhere;
         gap: 10px;
         padding: 14px;
         background: var(--danger-bg);
@@ -744,10 +771,21 @@
         color: var(--warn-text);
       }
 
-      .log-last-updated {
-        display: inline-flex;
-        align-items: center;
-        min-height: 34px;
+      .log-error {
+        color: var(--danger-text);
+        overflow-wrap: anywhere;
+      }
+
+      .log-error:empty {
+        position: absolute;
+      }
+
+      .log-list:not(:has(> *)) {
+        display: none;
+      }
+
+      .log-latest,
+      .log-checked {
         margin: 0;
         white-space: nowrap;
       }
@@ -829,9 +867,18 @@
         transition: color 0.15s ease;
       }
 
+      @media (prefers-reduced-motion: reduce) {
+        .button, button, .chip-link, .nav a:not(.current) {
+          transition: none;
+        }
+
+        .button:hover, button:hover, .chip-link:hover, .nav a:not(.current):hover {
+          transform: none;
+        }
+      }
+
       @media (max-width: 960px) {
-        .grid.two,
-        .stats {
+        .grid.two {
           grid-template-columns: 1fr;
         }
       }
@@ -853,31 +900,52 @@
           width: 100%;
         }
 
-        .overview-recent-runs-table {
-          display: none;
+        .field {
+          width: 100%;
+          min-width: 0;
         }
 
-        .overview-recent-runs-list {
-          display: grid;
-          gap: 8px;
-          list-style: none;
-          margin: 0;
-          padding: 0;
+        .field select {
+          min-width: 0;
         }
 
-        .overview-recent-run-link {
-          display: grid;
-          gap: 6px;
-          padding: 12px;
-          border: 1px solid var(--line);
-          border-radius: 6px;
-          background: var(--panel-subtle);
-          text-decoration: none;
+        .failure-summary .pill {
+          white-space: normal;
+        }
+
+        .page-header, .breadcrumbs, .technical-details, .detail-item {
           overflow-wrap: anywhere;
         }
 
-        .overview-recent-run-title {
-          text-decoration: underline;
+        .runs-table :is(table, tbody) {
+          display: block;
+        }
+
+        .runs-table thead {
+          display: none;
+        }
+
+        .runs-table tr {
+          display: grid;
+          gap: 8px;
+          padding-block: 14px;
+          overflow-wrap: anywhere;
+        }
+
+        .runs-table tr + tr {
+          border-top: 1px solid var(--line);
+        }
+
+        .runs-table td {
+          display: block;
+          padding: 0;
+          border: 0;
+        }
+
+        .runs-table td[data-label]::before {
+          content: attr(data-label) " ";
+          color: var(--muted);
+          margin-right: 4px;
         }
 
         #workflows-catalog :is(table, thead, tbody) {
@@ -937,26 +1005,30 @@
 
   <body>
     <div class="shell">
+      <a class="skip-link" href="#main">Skip to content</a>
       <header class="topbar">
         <div class="brand-row">
           <h1 class="brand"><%= link_to "R3x Dashboard", root_path %></h1>
           <p class="tagline">Workflow schedules and run history</p>
         </div>
 
-        <nav class="nav">
-          <%= link_to dashboard_icon_label(:history, "Overview"), root_path, class: controller_name == "overview" ? "current" : nil %>
-          <%= link_to dashboard_icon_label(:workflow, "Workflows"), workflows_path, class: controller_name == "workflows" ? "current" : nil %>
-          <%= link_to dashboard_icon_label(:history, "Runs"), workflow_runs_path, class: controller_name == "workflow_runs" ? "current" : nil %>
+        <nav class="nav" aria-label="Primary">
+          <% [["Overview", root_path, :history], ["Workflows", workflows_path, :workflow], ["Runs", workflow_runs_path, :history]].each do |label, path, icon| %>
+            <% current = current_page?(path) ? "page" : ("true" if path != root_path && request.path.start_with?("#{path}/")) %>
+            <%= link_to dashboard_icon_label(icon, label), path, aria: { current: current }, class: ("current" if current) %>
+          <% end %>
         </nav>
       </header>
 
-      <% if ::Dashboard::Schedules.unavailable %>
-        <p class="failure-summary" role="alert">
-          Schedules unavailable. Only workflows with recorded runs are shown.
-          Run now is disabled until schedules are available.
-        </p>
-      <% end %>
-      <%= yield %>
+      <main id="main" tabindex="-1">
+        <% if ::Dashboard::Schedules.unavailable %>
+          <p class="failure-summary" role="alert">
+            Schedules unavailable. Only workflows with recorded runs are shown.
+            Run now is disabled until schedules are available.
+          </p>
+        <% end %>
+        <%= yield %>
+      </main>
     </div>
 
     <script>
@@ -1024,15 +1096,7 @@
           if (status) status.textContent = message
         }
 
-        const setLastUpdated = () => {
-          const label = panel()?.querySelector("[data-r3x-log-last-updated]")
-          if (!label) return
-
-          const latestTime = panel()?.querySelector(".log-entry:last-child .log-time time")?.textContent || "--:--:--"
-          label.textContent = `Last updated ${latestTime}`
-        }
-
-        const syncControls = (retrying = false) => {
+        const syncControls = () => {
           const currentPanel = panel()
           const select = currentPanel?.querySelector("[data-r3x-log-refresh-select]")
           if (!select) return
@@ -1040,12 +1104,11 @@
           const option = currentOption()
           select.value = option
           select.disabled = !refreshable(currentPanel)
-          setLastUpdated()
 
           if (select.disabled) return setStatus("paused", "Finished")
           if (option === "off") return setStatus("paused", "Paused")
           if (refreshing) return setStatus("refreshing", "Refreshing")
-          if (retrying) return setStatus("paused", "Retrying")
+          if (currentPanel.querySelector(".log-error").textContent) return setStatus("paused", "Retrying")
           setStatus("idle", "Live")
         }
 
@@ -1078,7 +1141,7 @@
           const controller = new AbortController()
           const requestTimeout = setTimeout(() => controller.abort(), 30000)
 
-          let retrying = false
+          const error = currentPanel.querySelector(".log-error")
           refreshing = true
           syncControls()
 
@@ -1093,19 +1156,29 @@
 
             if (!response.ok) throw new Error(`Refresh failed: ${response.status}`)
 
-            currentPanel.outerHTML = await response.text()
-            if (oldStatus !== panel()?.dataset.r3xRunStatus) {
+            const next = new DOMParser().parseFromString(await response.text(), "text/html").getElementById("run-logs")
+            if (oldStatus !== next.dataset.r3xRunStatus || !refreshable(next)) {
               window.location.reload()
               return
             }
+
+            const message = next.querySelector(".log-error").textContent
+            if (error.textContent !== message) error.textContent = message
+            const selectors = message ? [".log-checked"] : [".log-checked", ".log-latest", ".log-list"]
+            for (const selector of selectors) {
+              const current = currentPanel.querySelector(selector)
+              const updated = next.querySelector(selector)
+              if (!current.isEqualNode(updated)) current.replaceChildren(...updated.childNodes)
+            }
           } catch (_) {
-            retrying = true
+            const message = "Could not refresh logs."
+            if (error.textContent !== message) error.textContent = message
           } finally {
             clearTimeout(requestTimeout)
             refreshing = false
           }
 
-          syncControls(retrying)
+          syncControls()
           schedule()
         }
 

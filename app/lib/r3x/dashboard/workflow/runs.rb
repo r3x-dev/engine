@@ -5,6 +5,7 @@ module R3x
     module Workflow
       class Runs
         DEFAULT_LIMIT = 50
+        ACTIVITY_WINDOW = 24.hours
 
         def self.statuses
           ::Dashboard::Run::STATUSES
@@ -17,9 +18,18 @@ module R3x
         end
 
         def all
-          ::Dashboard::Run.recent(limit:, class_names: relevant_class_names, status:)
-            .with_first_attempt.includes(:waiting_claim)
-            .map { |job| Workflow::LogicalRun.new(job:, workflow_key: catalog.class_names_to_keys.fetch(job.class_name)).to_h }
+          logical_runs(recent_jobs(limit))
+        end
+
+        def page(number, recent_activity: false)
+          jobs = recent_jobs(limit + 1).offset((number - 1) * limit)
+          if recent_activity
+            now = Time.current
+            jobs = jobs.active_during(ACTIVITY_WINDOW.ago(now)..now)
+          end
+
+          jobs = jobs.to_a
+          { runs: logical_runs(jobs.first(limit)), older: jobs.size > limit }
         end
 
         def find!(job_id, with_schedule: false)
@@ -33,6 +43,15 @@ module R3x
         private
 
         attr_reader :limit, :status, :workflow_key
+
+        def recent_jobs(row_limit)
+          ::Dashboard::Run.recent(limit: row_limit, class_names: relevant_class_names, status:)
+            .with_first_attempt.includes(:waiting_claim)
+        end
+
+        def logical_runs(jobs)
+          jobs.map { |job| Workflow::LogicalRun.new(job:, workflow_key: catalog.class_names_to_keys.fetch(job.class_name)).to_h }
+        end
 
         def find_logical_run!(job_id, with_schedule: false)
           job = ::Dashboard::Run.with_first_attempt.find(job_id)
