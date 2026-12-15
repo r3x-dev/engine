@@ -88,8 +88,13 @@ delivery; Discord requests confirmation with `wait=true`. Provider acceptance
 does not prove recipient delivery or reading. Save a JSON-compatible delivery flag
 when needed rather than serializing the result object.
 
-Use client-owned transient errors for bounded queue retries, such as Gmail's
-`R3x::Client::Google::Gmail::TransientError`; do not add explicit retries for
+Before enabling retries for an external write, establish whether the provider
+may have accepted it before the error occurred. Verify recovery after a lost
+response, worker termination and a fresh job ID. Count accepted operations at
+the provider boundary. Document the identity, retention period and recovery
+procedure for duplicate prevention.
+
+Use client-owned transient errors for bounded queue retries. Do not add explicit retries for
 authentication/configuration errors. Do not refer to lazy SDK error constants in
 workflow declarations. Before adding or changing a resumable step with side effects
 or adding retry behavior, read [caching and retries](caching-and-retries.md) for
