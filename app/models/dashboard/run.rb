@@ -18,6 +18,8 @@ module Dashboard
     scope :dashboard_visible, ->(class_names) { where(job_class: Array(class_names).compact_blank) }
     scope :direct_workflows, -> { where("job_class LIKE ?", "Workflows::%") }
     scope :with_first_attempt, -> do
+      # PostgreSQL can defer these two lookups until after sorting. In our history query,
+      # a direct LEFT JOIN LATERAL looked up the first attempt for every matching job before LIMIT.
       first_attempt = GoodJob::Execution.where("good_job_executions.active_job_id = good_jobs.id").order(:created_at, :id).limit(1)
       select(
         "good_jobs.*",
