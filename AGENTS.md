@@ -15,6 +15,21 @@ requirement that still needs it. If one shared behavior would change
 a supported case, show the result for the same input before and after.
 Ask the user for a decision if they have not already made it.
 
+## North Star
+
+R3x exists to make Ruby workflow packs simple to write, review, and maintain as
+plain, Git-versioned domain code.
+
+When choices compete, favor keeping workflow packs thin and easy to maintain:
+absorb recurring operational mechanics (durability, retries, concurrency,
+resumability, dry-run safety, scheduling) into small, standard engine
+primitives rather than repeating them in packs. Keep pack-owned domain rules
+and provider response contracts in the owning pack, keep `R3x::Client`
+integrations stateless, and avoid adding parallel runtimes or extra services.
+See [Project Principles](README.md#project-principles),
+[R3x workflows](.agents/skills/r3x-workflows/SKILL.md), and
+[Ruby and Rails](.agents/skills/r3x-ruby/SKILL.md) for the supporting rules.
+
 ## Agent Workflow
 
 - Run local agent commands through an existing `just` recipe or `./dockerized.sh COMMAND [ARG...]`. Direct runner invocations preserve the caller's directory inside this checkout; `just` recipes run at the project root. Run Rails and workflow commands from the root so `.env` and relative catalog paths resolve consistently.
