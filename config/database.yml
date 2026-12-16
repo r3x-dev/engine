@@ -1,16 +1,25 @@
 <%
   rails_max_threads = Integer(ENV.fetch("RAILS_MAX_THREADS", 5))
+  jobs_in_puma = !R3x::RuntimeProfile.headless? && R3x::Env.fetch_boolean("R3X_JOBS_IN_PUMA", true)
+  web_only = !R3x::RuntimeProfile.headless? && !jobs_in_puma
   max_connections = if R3x::RuntimeProfile.jobs?
     [rails_max_threads, R3x::GoodJobPool.required_connections(GoodJob.configuration, fork_workers: true)].max
-  elsif !R3x::RuntimeProfile.headless? && R3x::Env.fetch_boolean("R3X_JOBS_IN_PUMA", true)
+  elsif jobs_in_puma
     R3x::GoodJobPool.puma_connections
   else
     rails_max_threads
   end
+  application_name = "r3x-#{R3x::RuntimeProfile.current.tr('_', '-')}"
 %>
 
 default: &default
   max_connections: <%= max_connections %>
+  application_name: <%= application_name %>
+  variables:
+    idle_in_transaction_session_timeout: "60s"
+<% if web_only %>
+    statement_timeout: "15s"
+<% end %>
 
 development:
   primary:
