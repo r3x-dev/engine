@@ -96,6 +96,53 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     end
   end
 
+  test "sets PostgreSQL session defaults for standalone web" do
+    with_env("R3X_JOBS_IN_PUMA" => "false") do
+      primary = database_config.fetch("development").fetch("primary")
+
+      assert_equal "r3x-web", primary.fetch("application_name")
+      assert_equal(
+        { "idle_in_transaction_session_timeout" => "60s", "statement_timeout" => "15s" },
+        primary.fetch("variables"),
+      )
+    end
+  end
+
+  test "omits statement_timeout outside standalone web while keeping idle timeout and profile application_name" do
+    {
+      "web"          => "r3x-web",
+      "jobs"         => "r3x-jobs",
+      "workflow_cli" => "r3x-workflow-cli",
+    }.each do |profile, expected_name|
+      R3x::RuntimeProfile.stubs(:current).returns(profile)
+
+      with_env("R3X_JOBS_IN_PUMA" => nil) do
+        primary = database_config.fetch("development").fetch("primary")
+
+        assert_equal expected_name, primary.fetch("application_name")
+        assert_equal({ "idle_in_transaction_session_timeout" => "60s" }, primary.fetch("variables"))
+      end
+    end
+  end
+
+  test "allows R3X_DATABASE_URL query parameters to override application_name" do
+    Rails.stubs(:env).returns(ActiveSupport::EnvironmentInquirer.new("production"))
+    R3x::RuntimeProfile.stubs(:current).returns("jobs")
+
+    with_env("R3X_DATABASE_URL" => "postgresql://localhost/r3x?application_name=r3x-scheduler") do
+      databases = ActiveRecord::DatabaseConfigurations.new(database_config)
+      production = databases.configs_for(env_name: "production", name: "primary")
+
+      assert_equal "r3x-scheduler", production.configuration_hash.fetch(:application_name)
+    end
+  end
+
+  test "applies the idle transaction timeout to PostgreSQL connections" do
+    ActiveRecord::Base.with_connection do |connection|
+      assert_equal "1min", connection.select_value("SHOW idle_in_transaction_session_timeout")
+    end
+  end
+
   private
 
   def database_config
