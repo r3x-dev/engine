@@ -71,6 +71,20 @@ class DatabaseConfigTest < ActiveSupport::TestCase
       test_database = databases.configs_for(env_name: "test", name: "primary")
 
       assert_equal url, test_database.url
+      assert_not test_database.configuration_hash.key?(:sslmode)
+    end
+  end
+
+  test "does not expose credentials in malformed database URL errors" do
+    { "test" => "R3X_TEST_DATABASE_URL", "production" => "R3X_DATABASE_URL" }.each do |env, key|
+      Rails.stubs(:env).returns(ActiveSupport::EnvironmentInquirer.new(env))
+
+      with_env(key => "postgresql://user:private-password@localhost:bad/db") do
+        error = assert_raises(ArgumentError) { database_config }
+
+        assert_includes error.message, key
+        assert_not_includes error.full_message, "private-password"
+      end
     end
   end
 
@@ -93,6 +107,17 @@ class DatabaseConfigTest < ActiveSupport::TestCase
 
         assert_includes error.message, "R3X_DATABASE_URL must be a PostgreSQL URL"
       end
+    end
+  end
+
+  test "production ignores the test database URL and leaves TLS defaults to libpq" do
+    Rails.stubs(:env).returns(ActiveSupport::EnvironmentInquirer.new("production"))
+
+    with_env("R3X_DATABASE_URL" => "postgresql://localhost/r3x", "R3X_TEST_DATABASE_URL" => "postgresql://localhost:bad/test") do
+      databases = ActiveRecord::DatabaseConfigurations.new(database_config)
+      production = databases.configs_for(env_name: "production", name: "primary")
+
+      assert_not production.configuration_hash.key?(:sslmode)
     end
   end
 
