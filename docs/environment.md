@@ -25,7 +25,7 @@ or whitespace-only flag uses its default. Any other value raises an error when r
 
 | Name | Required | Used by | Description | Example |
 | --- | --- | --- | --- | --- |
-| `R3X_DATABASE_URL` | Required in production | `config/database.yml` | PostgreSQL primary database URL. | `R3X_DATABASE_URL=postgresql://<user>:<password>@db.example/r3x` |
+| `R3X_DATABASE_URL` | Required in production | `config/database.yml` | PostgreSQL primary database URL. See [production database TLS](deployment.md#production-database-tls). | `R3X_DATABASE_URL=postgresql://<user>:<password>@db.example/r3x` |
 | `R3X_TEST_DATABASE_URL` | Optional test override | `config/database.yml`, CI | PostgreSQL URL for a dedicated test database. Defaults to `r3x_test` on the Compose service. | `R3X_TEST_DATABASE_URL=postgresql://r3x:<password>@127.0.0.1:5432/r3x_test` |
 | `JOB_THREADS` | Optional | GoodJob and database pool | Execution threads per worker. Defaults to `3`. | `JOB_THREADS=3` |
 | `JOB_CONCURRENCY` | Optional | Standalone worker | Execution processes per worker pod. Defaults to `1`. | `JOB_CONCURRENCY=2` |

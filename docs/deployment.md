@@ -68,6 +68,13 @@ group. The runtime image has no shell or package manager.
   `bin/workflow`. Do not set this in the chart either; this is a command-owned
   CLI profile, not a deployment mode.
 
+### Production database TLS
+
+Configure TLS in the deployment. For TCP connections, use `sslmode=verify-full` in
+`R3X_DATABASE_URL` or set `PGSSLMODE=verify-full` and provide a trusted CA.
+An explicit URL mode takes precedence over `PGSSLMODE`. Without either setting,
+libpq normally uses `prefer`, which allows a plaintext connection.
+
 ## Kubernetes Process Layouts
 
 ### Preferred Split Deployment
