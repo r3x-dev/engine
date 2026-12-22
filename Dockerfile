@@ -13,7 +13,7 @@ ARG RUBY_VERSION=4.0.10
 # Keep image timestamps independent of the checkout and build time.
 ARG SOURCE_DATE_EPOCH=0
 # Shared build stage for installing gems
-FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:8fe40cf2ac09dbcb15e54d1b6797b4a29577fb1c0cac79a337a80b1551ce0cd8 AS build-base
+FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:d4e599c460b76e0b3f0a6ba04081ad0890da35afd3c4d72aa05ab982f264f9ba AS build-base
 
 # Rails app lives here
 WORKDIR /rails
