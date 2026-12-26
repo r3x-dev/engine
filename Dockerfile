@@ -13,7 +13,7 @@ ARG RUBY_VERSION=4.0.10
 # Keep image timestamps independent of the checkout and build time.
 ARG SOURCE_DATE_EPOCH=0
 # Shared build stage for installing gems
-FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:0df1a328880980206d70cc5f34c9d018cc79fc19b1ffccdec77d6cc771a77274 AS build-base
+FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:157abb7644c47e70f4a57847184d74508cc56c3eb64c0db749fcf999fd3dafd9 AS build-base
 
 # Rails app lives here
 WORKDIR /rails
@@ -119,7 +119,7 @@ RUN chown -R 1000:1000 log storage tmp
 
 # Shared runtime for production and workflow tests.
 # Runtime already includes jemalloc, which Ruby uses without LD_PRELOAD.
-FROM dhi.io/ruby:$RUBY_VERSION-debian13@sha256:766275f95b21c3fa47718540291fb86a0389d820c70a347899ee51595213670f AS runtime
+FROM dhi.io/ruby:$RUBY_VERSION-debian13@sha256:b26e4e609b0fb39b18f88bead0172fdca0c780cc14788d5b092c8ecb9832035b AS runtime
 
 # The runtime includes Bundler's library but not its executable.
 COPY --from=build-base /usr/bin/bundle /usr/bin/bundle
