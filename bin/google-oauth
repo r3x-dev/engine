@@ -253,16 +253,12 @@ class GoogleOAuthCLI < Thor
     end
 
     step("[Step 5] Store the refresh token in Vault")
-    vault_key = "GOOGLE_REFRESH_TOKEN_#{project}"
     puts ""
-    puts "  Vault key: #{vault_key}"
+    puts "  Update only the GOOGLE_REFRESH_TOKEN_#{project} field with this value:"
     puts ""
     puts "  #{refresh_token}"
     puts ""
-    puts "  Run:"
-    puts "  vault kv put secret/data/env/r3x #{vault_key}='#{refresh_token}'"
-    puts ""
-    puts "Done! Test with: bin/google-oauth status --project #{project}"
+    puts "After saving, verify with bin/google-oauth status --project #{project}"
   end
 
   def option_value(name)

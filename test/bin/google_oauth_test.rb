@@ -70,7 +70,9 @@ class GoogleOAuthCLITest < ActiveSupport::TestCase
 
     assert_includes output, "access_type=offline"
     assert_includes output, "prompt=consent"
-    assert_includes output, "new-refresh-token"
+    assert_includes output, "GOOGLE_REFRESH_TOKEN_TESTPROJ"
+    assert_equal 1, output.scan("new-refresh-token").size
+    assert_not_includes output, "vault kv put"
   end
 
   test "authorize aborts when token exchange does not return a refresh token" do
