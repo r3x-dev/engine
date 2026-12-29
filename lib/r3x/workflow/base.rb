@@ -6,8 +6,6 @@ module R3x
       include ActiveJob::Continuable
       include Dsl
 
-      CACHE_TTL = 1.day
-
       class << self
         def method_added(method_name)
           if method_name == :perform && self != Base
@@ -60,47 +58,31 @@ module R3x
         end
       end
 
-      def with_cache(force: false, key: nil, ttl: nil, &block)
+      def with_cache(key:, ttl:, force: false, &)
         if R3x::Policy.skip_cache?
           logger.info "Skipping cache due to policy"
 
           return yield
         end
 
-        # TTL keys survive workflow edits until the bucket changes; plain keys below rotate with the file digest.
-        unless ttl.nil?
-          R3x::Validators::CacheTtl.validate!(ttl, field_name: "with_cache ttl")
-          key = key.to_s.strip
-          if key.blank?
-            raise ArgumentError, "with_cache ttl requires a non-blank key"
-          end
-
-          cache_key = [
-            "r3x",
-            "workflow",
-            self.class.workflow_key,
-            "ttl",
-            key,
-            ttl.to_i,
-            Time.current.to_i / ttl.to_i,
-          ]
-
-          return Rails.cache.fetch(cache_key, force:, expires_in: ttl, &block)
+        R3x::Validators::CacheTtl.validate!(ttl, field_name: "with_cache ttl")
+        key = key.to_s.strip
+        if key.blank?
+          raise ArgumentError, "with_cache ttl requires a non-blank key"
         end
 
-        if Rails.env.production?
-          raise "Plain with_cache is development-only and disabled in production; " \
-            "use with_cache(key: <name>, ttl: <duration>) for periodic reuse that works in all environments"
-        end
+        # TTL keys survive workflow edits until the bucket changes.
+        cache_key = [
+          "r3x",
+          "workflow",
+          self.class.workflow_key,
+          "ttl",
+          key,
+          ttl.to_i,
+          Time.current.to_i / ttl.to_i,
+        ]
 
-        cache_key = R3x::Workflow::CacheKey.generate(
-          workflow_key: self.class.workflow_key,
-          block:,
-          method_name: __method__,
-          key:,
-        )
-
-        Rails.cache.fetch(cache_key, force:, expires_in: CACHE_TTL, race_condition_ttl: 5.minutes, &block)
+        Rails.cache.fetch(cache_key, force:, expires_in: ttl, &)
       end
 
       def run
