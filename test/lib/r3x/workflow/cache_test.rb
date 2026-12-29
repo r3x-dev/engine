@@ -7,225 +7,42 @@ module R3x
   class WorkflowCacheTest < ActiveSupport::TestCase
     include ActiveSupport::Testing::TimeHelpers
 
-    test "with_cache reuses the cached result for identical block code" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::CacheTest"
-        end
+    test "with_cache requires both keywords" do
+      workflow = ttl_counter_workflow
 
-        def run
-          @calls ||= 0
+      error = assert_raises(ArgumentError) { workflow.with_cache { "cached" } }
 
-          with_cache do
-            @calls += 1
-            { "calls" => @calls }
-          end
-        end
-
-        attr_reader :calls
-      end
-
-      workflow = workflow_class.new
-      cache = ActiveSupport::Cache::MemoryStore.new
-      original_cache = Rails.cache
-
-      Rails.cache = cache
-      begin
-        first = workflow.run
-        second = workflow.run
-
-        assert_equal 1, workflow.calls
-        assert_equal({ "calls" => 1 }, first)
-        assert_equal({ "calls" => 1 }, second)
-      ensure
-        Rails.cache = original_cache
-      end
+      assert_includes error.message, ":key"
+      assert_includes error.message, ":ttl"
     end
 
-    test "with_cache refreshes when workflow file changes at the same call site" do
-      cache = ActiveSupport::Cache::MemoryStore.new
-      original_cache = Rails.cache
+    test "with_cache requires ttl even with an explicit key" do
+      workflow = ttl_counter_workflow
 
-      Rails.cache = cache
-      Dir.mktmpdir do |dir|
-        path = File.join(dir, "workflow.rb")
+      error = assert_raises(ArgumentError) { workflow.with_cache(key: "source") { "cached" } }
 
-        write_fragile_cache_workflow(path, "first")
-
-        assert_equal "first", load_fragile_cache_workflow(path).new.run
-
-        write_fragile_cache_workflow(path, "second")
-
-        assert_equal "second", load_fragile_cache_workflow(path).new.run
-      end
-    ensure
-      remove_fragile_cache_workflow
-      Rails.cache = original_cache
+      assert_includes error.message, ":ttl"
     end
 
-    test "with_cache raises when block source file cannot be fingerprinted" do
-      block = proc { "cached" }
-      block.stubs(:source_location).returns([nil, nil])
+    test "with_cache requires key even with an explicit ttl" do
+      workflow = ttl_counter_workflow
 
-      error = assert_raises(RuntimeError) do
-        R3x::Workflow::CacheKey.generate(workflow_key: "missing_cache_source_test", block:, method_name: :with_cache, key: "missing")
-      end
+      error = assert_raises(ArgumentError) { workflow.with_cache(ttl: 1.hour) { "cached" } }
 
-      assert_equal "with_cache requires a block backed by a readable Ruby source file", error.message
-    end
-
-    test "with_cache raises when multiple cache calls share the same source line without keys" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::AmbiguousCacheLineTest"
-        end
-      end
-      workflow = workflow_class.new
-
-      error = assert_raises(RuntimeError) do
-        [workflow.with_cache { "one" }, workflow.with_cache { "two" }]
-      end
-
-      assert_match(
-        /with_cache cannot infer a unique cache key when multiple with_cache calls share line \d+; move them to separate lines or pass key:/,
-        error.message,
-      )
-    end
-
-    test "with_cache separates multiple calls on the same source line with explicit keys" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::SameLineCacheTest"
-        end
-      end
-      workflow = workflow_class.new
-
-      assert_equal(
-        %w[one two],
-        [
-          workflow.with_cache(key: "one") { "one" },
-          workflow.with_cache(key: "two") { "two" },
-        ],
-      )
-    end
-
-    test "with_cache allows method name text in strings and comments" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::CacheMethodTextTest"
-        end
-
-        def run
-          with_cache { "with_cache" } # with_cache in a comment
-        end
-      end
-
-      assert_equal "with_cache", workflow_class.new.run
-    end
-
-    test "with_cache force option bypasses the cached value" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::ForceCacheTest"
-        end
-
-        def cached(force: false)
-          @calls ||= 0
-
-          with_cache(force:) do
-            @calls += 1
-            { "calls" => @calls }
-          end
-        end
-
-        attr_reader :calls
-      end
-
-      workflow = workflow_class.new
-      cache = ActiveSupport::Cache::MemoryStore.new
-      original_cache = Rails.cache
-
-      Rails.cache = cache
-      begin
-        workflow.cached
-        workflow.cached(force: true)
-
-        assert_equal 2, workflow.calls
-      ensure
-        Rails.cache = original_cache
-      end
-    end
-
-    test "with_cache raises in production" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::ProductionCacheGuard"
-        end
-      end
-
-      workflow = workflow_class.new
-      Rails.stubs(:env).returns(ActiveSupport::StringInquirer.new("production"))
-      R3x::Workflow::CacheKey.stubs(:generate).raises("cache key generation should not run")
-
-      error = assert_raises(RuntimeError) do
-        workflow.with_cache { "cached" }
-      end
-
-      assert_equal "Plain with_cache is development-only and disabled in production; use with_cache(key: <name>, ttl: <duration>) for periodic reuse that works in all environments", error.message
-    end
-
-    test "with_cache bypasses cache when skip-cache override is enabled" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::SkipCacheTest"
-        end
-
-        def cached
-          @calls ||= 0
-
-          with_cache do
-            @calls += 1
-            { "calls" => @calls }
-          end
-        end
-      end
-
-      workflow = workflow_class.new
-      cache = ActiveSupport::Cache::MemoryStore.new
-      original_cache = Rails.cache
-
-      Rails.cache = cache
-      with_env("R3X_SKIP_CACHE" => "true") do
-        first = workflow.cached
-        second = workflow.cached
-
-        assert_equal({ "calls" => 1 }, first)
-        assert_equal({ "calls" => 2 }, second)
-      ensure
-        Rails.cache = original_cache
-      end
+      assert_includes error.message, ":key"
     end
 
     test "with_cache honors a late skip-cache override in production" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::ProductionSkipCacheGuard"
-        end
-      end
-
-      workflow = workflow_class.new
-      calls = 0
-
+      freeze_time
+      workflow = ttl_counter_workflow
       Rails.stubs(:env).returns(ActiveSupport::StringInquirer.new("production"))
-      with_env("R3X_SKIP_CACHE" => "true") do
-        result = workflow.with_cache do
-          calls += 1
-          { "calls" => calls }
-        end
+      Rails.stubs(:cache).returns(ActiveSupport::Cache::MemoryStore.new)
 
-        assert_equal 1, calls
-        assert_equal({ "calls" => 1 }, result)
+      assert_equal({ "calls" => 1 }, workflow.cached)
+      with_env("R3X_SKIP_CACHE" => "true") do
+        assert_equal({ "calls" => 2 }, workflow.cached)
       end
+      assert_equal({ "calls" => 1 }, workflow.cached)
     end
 
     test "with_cache ttl reuses the cached result within the same period" do
@@ -272,18 +89,18 @@ module R3x
       Rails.cache = original_cache
     end
 
-    test "with_cache ttl recomputes after the period elapses" do
+    test "with_cache ttl recomputes at the next UTC day boundary before the entry expires" do
       workflow = ttl_counter_workflow
       cache = ActiveSupport::Cache::MemoryStore.new
       original_cache = Rails.cache
 
       Rails.cache = cache
       begin
-        travel_to Time.utc(2026, 8, 25, 10, 0) do
+        travel_to Time.utc(2026, 8, 25, 23, 59, 59) do
           workflow.cached
         end
 
-        travel_to Time.utc(2026, 8, 26, 12, 0) do
+        travel_to Time.utc(2026, 8, 26) do
           workflow.cached
         end
 
@@ -390,21 +207,18 @@ module R3x
       end
       workflow = workflow_class.new
 
+      assert_raises(ArgumentError) { workflow.with_cache(key: "expensive_fetch", ttl: nil) { "cached" } }
       assert_raises(ArgumentError) { workflow.with_cache(key: "expensive_fetch", ttl: 0.hours) { "cached" } }
       assert_raises(ArgumentError) { workflow.with_cache(key: "expensive_fetch", ttl: -1.hour) { "cached" } }
       assert_raises(ArgumentError) { workflow.with_cache(key: "expensive_fetch", ttl: false) { "cached" } }
       assert_raises(ArgumentError) { workflow.with_cache(key: "expensive_fetch", ttl: "3600") { "cached" } }
     end
 
-    test "with_cache ttl requires a stable key" do
-      workflow_class = Class.new(R3x::Workflow::Base) do
-        def self.name
-          "Workflows::MissingTtlKeyTest"
-        end
-      end
+    test "with_cache rejects a blank key" do
+      workflow = ttl_counter_workflow
 
       error = assert_raises(ArgumentError) do
-        workflow_class.new.with_cache(ttl: 1.hour) { "cached" }
+        workflow.with_cache(key: "  ", ttl: 1.hour) { "cached" }
       end
 
       assert_equal "with_cache ttl requires a non-blank key", error.message
@@ -449,30 +263,6 @@ module R3x
       end.new
     end
 
-    def write_fragile_cache_workflow(path, value)
-      File.write(path, <<~RUBY)
-        module Workflows
-          class FragileCacheWorkflow < R3x::Workflow::Base
-            def self.name
-              "Workflows::FragileCacheWorkflow"
-            end
-
-            def run
-              with_cache do
-                ignored = "not a real end"
-                # also not a real end
-                text = <<~TEXT
-                  still not a real end
-                TEXT
-
-                #{value.inspect}
-              end
-            end
-          end
-        end
-      RUBY
-    end
-
     def write_stable_ttl_cache_workflow(path, value)
       File.write(path, <<~RUBY)
         module Workflows
@@ -487,20 +277,10 @@ module R3x
       RUBY
     end
 
-    def load_fragile_cache_workflow(path)
-      remove_fragile_cache_workflow
-      load path
-      Workflows::FragileCacheWorkflow
-    end
-
     def load_stable_ttl_cache_workflow(path)
       remove_stable_ttl_cache_workflow
       load path
       Workflows::StableTtlCacheWorkflow
-    end
-
-    def remove_fragile_cache_workflow
-      Workflows.send(:remove_const, :FragileCacheWorkflow) if defined?(Workflows::FragileCacheWorkflow)
     end
 
     def remove_stable_ttl_cache_workflow

@@ -2,7 +2,6 @@
 
 Read before wrapping an expensive boundary or changing retries.
 Sources: [Base#with_cache](../../../../lib/r3x/workflow/base.rb),
-[CacheKey](../../../../lib/r3x/workflow/cache_key.rb),
 [DurableSet](../../../../lib/r3x/workflow/durable_set.rb),
 [cache limits](../../../../config/cache.yml),
 [Policy](../../../../lib/r3x/policy.rb).
@@ -11,33 +10,26 @@ Sources: [Base#with_cache](../../../../lib/r3x/workflow/base.rb),
 
 | Need | Tool |
 | --- | --- |
-| Freeze an expensive/noisy call during local iteration only | Plain `with_cache` |
-| Reuse a paid, rate-limited or expensive result in production | `with_cache(key:, ttl:)` |
+| Reuse a paid, rate-limited or expensive result in any environment | `with_cache(key:, ttl:)` |
 | Remember completed items across runs, best-effort | `ctx.durable_set(name, ttl:)` |
 | Preserve input/results for unfinished resumable work | Saved job attributes or an immutable run record |
 
-Keep caching around a clear expensive boundary, not the whole workflow. Do not
-nest plain and TTL cache modes around the same call. Use stable item identities
-for completion markers and add them only after the required side effect succeeds.
+Cache only the expensive call. Use stable item identities for completion markers
+and add them only after the required side effect succeeds.
 
-Plain `with_cache` is development iteration support, available outside production
-and raising in production. Its key includes workflow, source location and file digest;
-source edits rotate it. Its lifetime is `Base::CACHE_TTL`. Calls sharing one source
-line need distinct lines or explicit `key:` values; collisions raise.
-An explicit key without `ttl:` is still plain mode.
-
-TTL mode requires a nonblank explicit key and works in every environment. Its key
-adds TTL and an epoch-aligned time bucket; source edits do not invalidate it.
-`ttl:` replaces the plain-mode lifetime. Writes use `expires_in: ttl`; runs on
-opposite sides of a bucket boundary can both recompute. `force: true` refreshes
-an entry intentionally.
+Always pass a stable, nonblank `key:` and a positive `ttl:` to `with_cache`.
+Include inputs that distinguish results in the key. The cache key also includes
+the workflow, TTL in seconds and a time bucket aligned to the Unix epoch.
+Source edits do not invalidate it. Each write uses `expires_in: ttl`, but calls
+on opposite sides of a bucket boundary can both recompute. Use `force: true`
+to refresh the current entry.
 
 TTL must not exceed Solid Cache's store-wide `max_age`. Manual clearing, size
 pressure and concurrent misses can still recompute; cache fetches do not serialize
 upstream work. Use provider idempotency or durable claims if duplicate paid/API
 calls are unacceptable. Never use caching as evidence that a run's input is stable.
 
-`bin/workflow run --skip-cache <path>` bypasses all workflow cache modes.
+`bin/workflow run --skip-cache <path>` executes `with_cache` blocks directly.
 The `R3X_SKIP_CACHE` environment switch is rejected at production boot; the CLI
 option remains an explicit one-run operator override in production. Bypassing cache
 may repeat paid calls and source reads; it is not a side-effect protection.
