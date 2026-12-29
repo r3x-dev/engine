@@ -30,8 +30,8 @@ This project-specific skill takes precedence over general Ruby or Rails style sk
 - Use `httpx` for outbound HTTP in `R3x::Client` code. Do not add direct Faraday usage (existing Faraday is transitive). Build the `httpx` client inside small integration clients without injecting raw HTTP connections unless production needs it.
 - Do not use `HTTPX.with({})`; call `HTTPX.get/post/...` directly when there are no shared options. When a client needs shared options (e.g. auth headers), set `@connection = HTTPX.with(...)` in `initialize` and expose it via private `attr_reader :connection`.
 - Preserve redirect behavior in both ordinary and persistent `R3x::Client::Http` sessions. Follow at most three hops, reject HTTPS-to-HTTP downgrades, and strip `Authorization` on redirects to another origin.
-- Call `.raise_for_status` to fail fast on transport 4xx/5xx instead of hand-rolling ordinary 2xx checks; provider-level error translation on a `200` body is fine.
-- Use `json:` for JSON request bodies and `response.json` for JSON responses; prefer `MultiJSON` elsewhere.
+- Call `.raise_for_status` for HTTP 4xx/5xx errors. Check any provider-required success status separately because 3xx responses do not raise. Handle provider errors reported in a `200` response body.
+- Use `json:` for JSON request bodies. Prefer `response.json` when it preserves the required parser behavior and options. Prefer `MultiJSON` elsewhere.
 - Default to JSON Schema when validating payload structure at API, LLM output, or persistence boundaries. Reuse an existing contract schema, generate it from defining types/metadata, or write one if unavailable. Validate locally with `json_schemer`, derive provider constraints from the base schema, and keep application-state rules in Ruby. When replacing a validator, check malformed and representative valid payloads from existing producers or storage.
 
 ## Logging

@@ -111,18 +111,6 @@ R3x/NoRequireAutoloadedFile:
     - 'lib/assets'
     - 'lib/tasks'
 
-R3x/PreferHttpxResponseJson:
-  Enabled: true
-  Include:
-    - 'app/**/*.rb'
-    - 'lib/**/*.rb'
-
-R3x/PreferHttpxRaiseForStatus:
-  Enabled: true
-  Include:
-    - 'app/**/*.rb'
-    - 'lib/**/*.rb'
-
 R3x/AvoidEmptyHttpxOptions:
   Enabled: true
   Include:
