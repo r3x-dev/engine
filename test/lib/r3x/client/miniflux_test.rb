@@ -258,8 +258,23 @@ module R3x
           end
         end
 
-        assert result
+        assert_same true, result
         assert_equal({ "entry_ids" => [123, 456], "status" => "read" }, delivered)
+      end
+
+      [302, 307, 200].each do |status|
+        test "update_entries rejects HTTP #{status} without repeating the PUT" do
+          request = stub_request(:put, "https://miniflux.test/v1/entries")
+            .to_return(status:, headers: { "Location" => "https://login.test/session" }, body: "private response")
+
+          client = with_client_env { Miniflux.new }
+          error = with_env("R3X_MINIFLUX_DRY_RUN" => "false") do
+            assert_raises(RuntimeError) { client.update_entries(entry_ids: [123], status: "read") }
+          end
+
+          assert_equal "Unexpected Miniflux PUT status #{status}", error.message
+          assert_requested request, times: 1
+        end
       end
 
       [[nil, nil], ["true", nil], %w[true false], %w[false true]].each do |global, miniflux|
@@ -268,7 +283,7 @@ module R3x
             with_env("R3X_DRY_RUN" => global, "R3X_MINIFLUX_DRY_RUN" => miniflux) do
               client = Miniflux.new
               output = capture_logged_output do
-                assert_not client.update_entries(entry_ids: [123], status: "read", starred: false)
+                assert_same false, client.update_entries(entry_ids: [123], status: "read", starred: false)
                 assert_not client.mark_category_entries_as_read(category_id: 12)
                 assert_not client.refresh_feed(feed_id: 80)
               end
@@ -311,15 +326,18 @@ module R3x
       end
 
       test "real writes propagate HTTP errors" do
-        stub_request(:put, "https://miniflux.test/v1/entries").to_return(status: 503)
+        request = stub_request(:put, "https://miniflux.test/v1/entries")
+          .to_return(status: 503, body: "private response")
 
-        with_client_env do
-          with_env("R3X_MINIFLUX_DRY_RUN" => "false") do
-            client = Miniflux.new
-
-            assert_raises(HTTPX::HTTPError) { client.update_entries(entry_ids: [123], status: "read") }
-          end
+        client = with_client_env { Miniflux.new }
+        error = with_env("R3X_MINIFLUX_DRY_RUN" => "false") do
+          assert_raises(HTTPX::HTTPError) { client.update_entries(entry_ids: [123], status: "read") }
         end
+
+        assert_equal 503, error.status
+        assert_equal "Miniflux PUT failed with status 503", error.message
+        assert_nil error.cause
+        assert_requested request, times: 1
       end
 
       test "update_entries rejects empty ids" do
