@@ -52,6 +52,7 @@ services:
     pull_policy: never
     profiles: [test]
     working_dir: /workspace
+    user: '${DOCKERIZED_USER:?Use ./dockerized.sh}'
     init: true
     read_only: true
     network_mode: none
