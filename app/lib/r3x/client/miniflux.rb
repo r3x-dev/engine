@@ -82,7 +82,11 @@ module R3x
 
         response = json.nil? ? connection.put("#{base_url}#{path}") : connection.put("#{base_url}#{path}", json:)
         response.raise_for_status
+        raise "Unexpected Miniflux PUT status #{response.status}" unless response.status == 204
+
         true
+      rescue HTTPX::HTTPError => error
+        raise error, "Miniflux PUT failed with status #{error.status}", cause: nil
       end
     end
   end
