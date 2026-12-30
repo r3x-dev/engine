@@ -98,6 +98,62 @@ module R3x
       end
     end
 
+    test "reports the entrypoint and expected class when a pack omits it" do
+      with_replacement_catalog do |broken_file|
+        File.write(broken_file, "module Workflows; end\n")
+
+        error = assert_raises(ArgumentError) { Workflow::PackLoader.load!(rebuild_registry: true) }
+
+        assert_equal "Expected #{broken_file} to define Workflows::BrokenWorkflow < R3x::Workflow::Base", error.message
+      end
+    end
+
+    test "a replacement catalog cannot reuse a workflow defined by another entrypoint" do
+      previous_workflows = Workflow::Registry.all
+
+      Dir.mktmpdir do |dir|
+        pack = File.join(dir, "test_workflow")
+        FileUtils.mkdir_p(pack)
+        path = File.join(pack, "workflow.rb")
+        File.write(path, "module Workflows; end\n")
+
+        with_env("R3X_WORKFLOW_PATHS" => dir) do
+          error = assert_raises(ArgumentError) { Workflow::PackLoader.load!(rebuild_registry: true) }
+
+          assert_equal "Expected #{path} to define Workflows::TestWorkflow < R3x::Workflow::Base", error.message
+          assert_equal previous_workflows, Workflow::Registry.all
+        end
+      end
+    end
+
+    {
+      "a module"                     => "Module.new",
+      "a plain class"                => "Class.new",
+      "a bare object"                => "BasicObject.new",
+      "an alias to another workflow" => "Workflows::TestWorkflow",
+    }.each do |description, value|
+      test "rejects #{description} under the expected workflow name" do
+        Dir.mktmpdir do |dir|
+          pack = File.join(dir, "invalid_pack")
+          FileUtils.mkdir_p(pack)
+          path = File.join(pack, "workflow.rb")
+          File.write(path, "Workflows::InvalidPack = #{value}\n")
+
+          error = assert_raises(ArgumentError) { Workflow::PackLoader.load_entrypoint!(path) }
+
+          assert_equal "Expected #{path} to define Workflows::InvalidPack < R3x::Workflow::Base", error.message
+        end
+      ensure
+        Workflows.send(:remove_const, :InvalidPack) if Workflows.const_defined?(:InvalidPack, false)
+      end
+    end
+
+    test "load_entrypoint! resolves relative paths" do
+      relative_path = Rails.root.join("test/fixtures/workflows/test_workflow/workflow.rb").relative_path_from(Pathname.pwd).to_s
+
+      assert_equal Workflows::TestWorkflow, Workflow::PackLoader.load_entrypoint!(relative_path)
+    end
+
     test "failed rebuild preserves the complete catalog and can be retried" do
       previous_workflows = Workflow::Registry.all
 

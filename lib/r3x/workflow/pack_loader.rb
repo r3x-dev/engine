@@ -28,8 +28,7 @@ module R3x
               next
             end
 
-            require entrypoint
-            workflow_class = workflow_class_for(entrypoint)
+            workflow_class = load_entrypoint!(entrypoint)
             loaded << workflow_class
 
             Rails.logger.tagged(R3x::Log.tag(R3x::Log::WORKFLOW_KEY_TAG, workflow_class.workflow_key)) do
@@ -46,6 +45,20 @@ module R3x
           R3x::Workflow::Registry.replace!(loaded)
           logger.info "Loaded #{loaded.size} workflow packs"
         end
+      end
+
+      def load_entrypoint!(entrypoint)
+        full_path = File.expand_path(entrypoint)
+        require full_path
+
+        class_name = workflow_class_name_for(full_path)
+        workflow_class = class_name.safe_constantize
+        if Class === workflow_class && workflow_class < R3x::Workflow::Base && workflow_class.name == class_name
+          source_file = Object.const_source_location(class_name).first
+          return workflow_class if File.identical?(source_file, full_path)
+        end
+
+        raise ArgumentError, "Expected #{full_path} to define #{class_name} < R3x::Workflow::Base"
       end
 
       def disabled_workflow?(entrypoint)
@@ -72,10 +85,6 @@ module R3x
       end
 
       private
-
-      def workflow_class_for(entrypoint_file)
-        workflow_class_name_for(entrypoint_file).constantize
-      end
 
       def workflow_class_name_for(entrypoint_file)
         dir_name = File.basename(File.dirname(entrypoint_file))
