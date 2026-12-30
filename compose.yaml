@@ -88,7 +88,7 @@ services:
     stop_grace_period: 5s
 
   dockerfile-lint:
-    image: ghcr.io/immanuwell/droast:1.11.0@sha256:2ae3c4dbf53a3dab951e7e5fa764e9d0a6ae6c26f0be2e84e7863e2ee802c25a
+    image: ghcr.io/immanuwell/droast:1.12.0@sha256:fb50708d8063fee399c737b3ca668d8c19026397be49b5a33273681ee5ca09d3
     pull_policy: never
     profiles: [lint]
     user: '${DOCKERIZED_USER:?Use ./dockerized.sh}'
