@@ -53,7 +53,7 @@ module R3x
         # Returns only explicitly declared triggers that support cron scheduling
         # Note: Uses _triggers directly to exclude auto-generated Manual triggers
         def schedulable_triggers
-          _triggers.select(&:cron_schedulable?)
+          _triggers.select(&:schedule?)
         end
 
         # Returns explicitly declared triggers indexed by unique_key

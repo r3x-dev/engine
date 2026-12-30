@@ -248,6 +248,16 @@ module R3x
       assert_includes error.message, "use either timezone: or a timezone embedded in cron, not both"
     end
 
+    test "schedulable_triggers returns only schedules in declaration order" do
+      workflow = Class.new(R3x::Workflow::Base) do
+        trigger :schedule, key: :weekly, cron: "0 9 * * 1"
+        trigger :manual, key: :refresh
+        trigger :schedule, key: :daily, cron: "0 8 * * *"
+      end
+
+      assert_equal %w[weekly daily], workflow.schedulable_triggers.map(&:key)
+    end
+
     test "triggers returns all registered triggers" do
       klass = Class.new(R3x::Workflow::Base) do
         def self.name
