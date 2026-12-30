@@ -15,10 +15,6 @@ module R3x
         @key = key.is_a?(String) || key.is_a?(Symbol) ? key.to_s.dup.freeze : key
       end
 
-      def cron_schedulable?
-        false
-      end
-
       def manual?
         false
       end

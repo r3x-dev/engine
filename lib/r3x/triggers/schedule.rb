@@ -3,8 +3,9 @@
 module R3x
   module Triggers
     class Schedule < Base
-      include Concerns::CronSchedulable
-
+      validates :cron, presence: true
+      validates_with Validators::Cron
+      validates_with Validators::Timezone
       validate :validate_timezone_sources
       validate :validate_default_timezone, if: :uses_default_timezone?
 
@@ -37,7 +38,7 @@ module R3x
       def schedule
         return cron if inline_timezone.present?
 
-        super
+        [cron, timezone].compact.join(" ")
       end
 
       private
