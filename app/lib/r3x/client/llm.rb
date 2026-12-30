@@ -6,29 +6,6 @@ module R3x
       include R3x::Concerns::Logger
 
       CREDENTIAL_SUFFIX = /_API_(?:KEY|TOKEN)(?=_|\z)/
-      DEFAULT_CHAT_OPTIONS = {}.freeze
-      CHAT_OPTIONS_BY_PROVIDER = {} # rubocop:disable Style/MutableConstant
-      CHAT_OPTIONS_BY_PROVIDER_MUTEX = Mutex.new
-
-      class << self
-        def chat_options_for(provider)
-          CHAT_OPTIONS_BY_PROVIDER_MUTEX.synchronize do
-            CHAT_OPTIONS_BY_PROVIDER.fetch(provider) { CHAT_OPTIONS_BY_PROVIDER[provider] = build_chat_options_for(provider) }
-          end
-        end
-
-        private
-
-        def build_chat_options_for(provider)
-          provider_class = RubyLLM::Provider.providers.fetch(provider)
-
-          if provider_class.assume_models_exist?
-            { provider:, assume_model_exists: true }.freeze
-          else
-            DEFAULT_CHAT_OPTIONS
-          end
-        end
-      end
 
       def initialize(api_key_env:, max_retries: nil)
         raise ArgumentError, "api_key_env is required" if api_key_env.blank?
@@ -38,7 +15,7 @@ module R3x
 
         provider, api_key = credentials_for(api_key_env)
         RubyLLM.configure { |config| config.logger = logger }
-        @chat_options = self.class.chat_options_for(provider)
+        @chat_options = chat_options_for(provider)
 
         @llm_context = RubyLLM.context do |config|
           config.public_send(:"#{provider}_api_key=", api_key)
@@ -82,6 +59,12 @@ module R3x
         raise ArgumentError, "Unsupported LLM provider for #{api_key_env}: #{provider}" unless RubyLLM::Provider.providers.key?(provider)
 
         [provider, R3x::Env.secure_fetch(api_key_env, prefix: "#{base_name}#{suffix}_")]
+      end
+
+      def chat_options_for(provider)
+        return {}.freeze unless RubyLLM::Provider.providers.fetch(provider).assume_models_exist?
+
+        { provider:, assume_model_exists: true }.freeze
       end
 
       def ask_model(model:, prompt:, schema:, thinking_effort:, attachments: nil)
