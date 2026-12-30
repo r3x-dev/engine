@@ -8,7 +8,7 @@ module Dashboard
     end
 
     def workflow_class_name
-      workflow_arguments.first
+      serialized_arguments.fetch(0)
     end
 
     def workflow_key
@@ -16,7 +16,7 @@ module Dashboard
     end
 
     def workflow_job_id
-      workflow_arguments.third.fetch(:workflow_job_id)
+      serialized_arguments.fetch(2).fetch("workflow_job_id")
     end
 
     def workflow_run

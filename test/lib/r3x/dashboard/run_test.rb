@@ -84,35 +84,24 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     assert_equal jobs.map(&:id).sort.reverse, Dashboard::Run.recent(limit: 10, class_names: [WORKFLOW_JOB_CLASS_NAME]).map(&:id)
   end
 
-  test "workflow payload helpers parse serialized workflow arguments" do
-    raw_arguments = DashboardJobRows.serialized_job_payload(
-      job_class_name: WORKFLOW_JOB_CLASS_NAME,
-      arguments: ["schedule:abc123", { trigger_payload: { "id" => "42" } }],
-    )
-    run = Dashboard::Run.new(serialized_params: raw_arguments)
+  test "blank and non-string arguments are not trigger keys" do
+    [" ", { trigger_payload: { "id" => "42" } }].each do |argument|
+      params = DashboardJobRows.serialized_job_payload(job_class_name: WORKFLOW_JOB_CLASS_NAME, arguments: [argument])
 
-    assert_equal ["schedule:abc123", { trigger_payload: { "id" => "42" } }], run.workflow_arguments
-    assert_equal "schedule:abc123", run.trigger_key
-    assert_equal({ "id" => "42" }, run.trigger_payload)
+      assert_nil Dashboard::Run.new(serialized_params: params).trigger_key
+    end
   end
 
-  test "normalize_arguments symbolized marked keyword hashes" do
-    normalized = Dashboard::Run.normalize_arguments(
-      "arguments" => [
-        "schedule:abc123",
-        {
-          "trigger_payload"    => { "id" => "99", "_aj_symbol_keys" => [] },
-          "_aj_ruby2_keywords" => ["trigger_payload"],
-        },
-      ],
-    )
+  test "missing serialized arguments are not a manual run" do
+    run = Dashboard::Run.new(serialized_params: {})
 
-    assert_equal(
-      {
-        "arguments" => ["schedule:abc123", { trigger_payload: { "id" => "99" } }],
-      },
-      normalized,
-    )
+    assert_raises(KeyError) { run.trigger_key }
+  end
+
+  test "an admission request requires a reserved workflow job id" do
+    request = Dashboard::EnqueueRequest.new(serialized_params: { "arguments" => [WORKFLOW_JOB_CLASS_NAME, [], {}] })
+
+    assert_raises(KeyError) { request.workflow_job_id }
   end
 
   test "enqueue_direct! persists a worker admission request with active job payload" do
@@ -127,8 +116,7 @@ class Dashboard::RunTest < ActiveSupport::TestCase
     assert_equal "R3x::Workflow::EnqueueJob", job.class_name
     assert_equal "critical", job.queue_name
     assert_equal 7, job.priority
-    assert_equal WORKFLOW_JOB_CLASS_NAME, job.workflow_arguments.first
-    assert_equal ["schedule:abc123", { trigger_payload: { "id" => "42" } }], job.workflow_arguments.second
+    assert_equal WORKFLOW_JOB_CLASS_NAME, job.workflow_class_name
     assert_equal "queued", job.status
   end
 

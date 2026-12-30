@@ -39,7 +39,7 @@ class R3x::Workflow::EnqueueJobTest < ActiveSupport::TestCase
 
     assert_equal request.workflow_job_id, run.id
     assert_equal request.workflow_job_id, run.active_job_id
-    assert_equal arguments, run.workflow_arguments
+    assert_equal arguments, ActiveJob::Arguments.deserialize(run.serialized_params.fetch("arguments"))
     assert_equal "finished", request.reload.status
     assert_equal ["admission/Workflows::AdmissionWorkflow/same"], GoodJob::Job.find(run.id).labels
     assert_equal "queued", run.status
