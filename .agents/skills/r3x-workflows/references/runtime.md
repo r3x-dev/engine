@@ -9,14 +9,16 @@ Sources: [Base](../../../../lib/r3x/workflow/base.rb),
 
 ## Pack ownership and loading
 
-- Put workflow entrypoints in a catalog's `<pack>/workflow.rb`, subclass
+- Put workflow entrypoints in a catalog's `<pack>/workflow.rb`. Define the class
+  under `Workflows` using the camelized pack directory name (for example,
+  `weekly_report` becomes `Workflows::WeeklyReport`). Subclass
   `R3x::Workflow::Base`, declare triggers with the DSL and implement `run`.
   The engine owns reusable protocols/clients; packs own source-specific payloads.
 - Workflow packs are loaded explicitly by process entrypoints via
   `R3x::Workflow::PackLoader` into `R3x::Workflow::Registry`, not globally during
   Rails boot. Catalog entrypoints load from `R3X_WORKFLOW_PATHS`. Use
   `bin/workflow list` / `info <key>` for discovery, not static job discovery. The
-  CLI's `run` command requires a direct path to `workflow.rb`.
+  CLI's `run` command loads only the specified file and uses the same class naming rule.
 - `bin/jobs*`, `bin/workflow list`, `bin/workflow info <key>`, and combined Puma
   require `R3X_WORKFLOW_PATHS` to point to existing directories containing at least
   one `workflow.rb` in total. An invalid catalog prevents scheduler startup.

@@ -130,6 +130,9 @@ workflows/
 ```
 
 The loader discovers `workflow.rb` files from directories listed in `R3X_WORKFLOW_PATHS`.
+Both catalog loading and `bin/workflow run` expect a class named after the pack directory.
+For example, `daily_digest/workflow.rb` must define `Workflows::DailyDigest`.
+The `run` command loads only the file you specify.
 Enabled packs must resolve to distinct workflow classes across those directories. Conflicting
 entrypoints fail before any pack is evaluated, so one catalog cannot silently overwrite another.
 

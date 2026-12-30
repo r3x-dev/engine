@@ -13,7 +13,8 @@ module R3x
         with_run_env(dry_run:, skip_cache:) do
           stdout.puts dry_run_message
           stdout.puts run_message(path)
-          run_workflow(load_workflow(path), wait:)
+          workflow_class = pack_loader.load_entrypoint!(workflow_file_path(path))
+          run_workflow(workflow_class, wait:)
         end
       end
 
@@ -66,25 +67,6 @@ module R3x
           workflow = workflow_class.deserialize(job_data)
           sleep [workflow.scheduled_at.to_f - Time.current.to_f, 0].max if wait && workflow.scheduled_at
         end
-      end
-
-      def load_workflow(path)
-        full_path = workflow_file_path(path)
-        require full_path
-
-        dir_name = File.basename(File.dirname(full_path))
-        class_name = "Workflows::#{dir_name.camelize}"
-        workflow = class_name.safe_constantize
-
-        workflow ||= ObjectSpace.each_object(Class).find do |klass|
-          klass < R3x::Workflow::Base &&
-            klass.name.present? &&
-            Object.const_source_location(klass.name)&.first == full_path
-        end
-
-        raise ArgumentError, "No workflow class found in #{path}" unless workflow
-
-        workflow
       end
 
       def run_message(path)

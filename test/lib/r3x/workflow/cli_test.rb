@@ -393,27 +393,41 @@ module R3x
       end
 
       test "run ignores unrelated workflow packs when executing a direct file path" do
+        Registry.reset!
         Dir.mktmpdir do |dir|
           broken_dir = File.join(dir, "broken_workflow")
           FileUtils.mkdir_p(broken_dir)
-          File.write(File.join(broken_dir, "workflow.rb"), <<~RUBY)
+          File.write(File.join(broken_dir, "workflow.rb"), 'raise "Broken workflow"')
+
+          with_env("R3X_WORKFLOW_PATHS" => [broken_dir, @fixture_dir.to_s].join(File::PATH_SEPARATOR)) do
+            result = Cli.new(stdout: StringIO.new).run(@fixture_path.to_s)
+
+            assert_equal "Test workflow executed successfully", result.fetch("message")
+          end
+        end
+      end
+
+      test "run rejects a workflow class that does not match the pack directory" do
+        Dir.mktmpdir do |dir|
+          pack = File.join(dir, "weekly_report")
+          FileUtils.mkdir_p(pack)
+          path = File.join(pack, "workflow.rb")
+          File.write(path, <<~RUBY)
             module Workflows
-              class BrokenWorkflow < R3x::Workflow::Base
+              class WeeklySummary < R3x::Workflow::Base
                 def run
-                  { secret: ENV.fetch("NOPE") }
+                  "Weekly summary"
                 end
               end
             end
           RUBY
 
-          with_env("R3X_WORKFLOW_PATHS" => [broken_dir, @fixture_dir.to_s].join(File::PATH_SEPARATOR)) do
-            output = StringIO.new
+          error = assert_raises(ArgumentError) { Cli.new(stdout: StringIO.new).run(path) }
 
-            Cli.new(stdout: output).run(@fixture_path.to_s)
-
-            assert_includes output.string, "Running with dry run by default: #{@fixture_path}"
-          end
+          assert_equal "Expected #{path} to define Workflows::WeeklyReport < R3x::Workflow::Base", error.message
         end
+      ensure
+        Workflows.send(:remove_const, :WeeklySummary) if defined?(Workflows::WeeklySummary)
       end
 
       test "run raises for a missing file" do
@@ -441,7 +455,7 @@ module R3x
             Cli.new(stdout: StringIO.new).run(path)
           end
 
-          assert_equal "No workflow class found in #{path}", error.message
+          assert_includes error.message, "Expected #{path} to define Workflows::"
         end
       end
 
