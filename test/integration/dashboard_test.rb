@@ -693,9 +693,18 @@ class DashboardTest < ActionDispatch::IntegrationTest
         arguments: ["manual:manual", { trigger_payload: { "type" => pack_type } }])
     end
 
+    get "/workflow-runs/#{failed.id}"
+
+    assert_select "code[title=?]", "manual:manual"
+
     post "/workflow-runs/#{failed.id}/rerun"
 
     assert_response :see_other
+    follow_redirect!
+
+    assert_response :success
+    assert_includes response.body, "Waiting for worker"
+
     request = Dashboard::EnqueueRequest.for_workflow([workflow.name]).sole
     stub_const(Workflows, :ReportType, pack_type, exists: false) do
       GoodJob::Job.find(request.id).perform(lock_id: nil)
@@ -1005,7 +1014,7 @@ class DashboardTest < ActionDispatch::IntegrationTest
     job = GoodJob::Job.where(job_class: R3x::Workflow::EnqueueJob.name).sole
 
     assert_redirected_to "/workflows/test_workflow/run-requests/#{job.id}"
-    assert_equal [], Dashboard::EnqueueRequest.find(job.id).workflow_arguments.second
+    assert_equal [], job.serialized_params.fetch("arguments").second
 
     follow_redirect!
 

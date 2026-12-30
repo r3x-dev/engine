@@ -16,7 +16,6 @@ module R3x
             finished_at: (job.status == "finished") ? job.finished_at : nil,
             started_at: job.started_at,
             trigger_key: job.trigger_key,
-            trigger_payload: job.trigger_payload,
             workflow_title: workflow_key.titleize,
           )
         end

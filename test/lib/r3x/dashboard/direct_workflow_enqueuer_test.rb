@@ -13,11 +13,12 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
 
   test "web enqueue persists an admission request without resolving the workflow class" do
     request_id = nil
+    serialized_arguments = ActiveJob::Arguments.serialize(["scheduled", { trigger_payload: { "id" => "42" } }])
 
     assert_difference -> { GoodJob::Job.where(job_class: "R3x::Workflow::EnqueueJob").count }, 1 do
       request_id = Dashboard::DirectWorkflowEnqueuer.enqueue!(
         class_name: "Workflows::NotMounted",
-        serialized_arguments: ["scheduled", { "trigger_payload" => { "id" => "42" }, "_aj_symbol_keys" => ["trigger_payload"] }],
+        serialized_arguments:,
         queue_name: "critical",
         priority: 7,
       )
@@ -27,7 +28,7 @@ class Dashboard::DirectWorkflowEnqueuerTest < ActiveSupport::TestCase
 
     assert_equal "critical", request.queue_name
     assert_equal 7, request.priority
-    assert_equal ["scheduled", { trigger_payload: { "id" => "42" } }], request.workflow_arguments.second
+    assert_equal serialized_arguments, request.serialized_params.fetch("arguments").second
     assert_empty GoodJob::Job.where(job_class: "Workflows::NotMounted")
   end
 

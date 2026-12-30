@@ -39,7 +39,7 @@ module R3x
 
         assert_equal "critical", request.queue_name
         assert_equal 7, request.priority
-        assert_equal [], request.workflow_arguments.second
+        assert_equal [], request.serialized_params.fetch("arguments").second
       end
 
       test "enqueue without trigger key prefers current recurring task metadata over the last run" do
@@ -91,7 +91,7 @@ module R3x
 
         assert_equal "feeds", request.queue_name
         assert_equal 3, request.priority
-        assert_equal [], request.workflow_arguments.second
+        assert_equal [], request.serialized_params.fetch("arguments").second
       end
 
       test "enqueue without trigger key matches recurring tasks for workflow key literally" do
@@ -120,7 +120,7 @@ module R3x
 
         request = ::Dashboard::EnqueueRequest.find(request_id)
 
-        assert_equal "Workflows::FooBar", request.workflow_arguments.first
+        assert_equal "Workflows::FooBar", request.workflow_class_name
         assert_equal "expected", request.queue_name
         assert_equal 7, request.priority
       end
@@ -143,7 +143,7 @@ module R3x
 
         assert_equal "critical", request.queue_name
         assert_equal 7, request.priority
-        assert_equal ["schedule:123"], request.workflow_arguments.second
+        assert_equal ["schedule:123"], request.serialized_params.fetch("arguments").second
       end
 
       test "enqueue without direct target raises a key error" do

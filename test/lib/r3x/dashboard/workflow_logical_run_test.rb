@@ -36,7 +36,7 @@ module R3x
         assert_equal 1, logical_run[:resumptions]
         assert_nil logical_run[:finished_at]
         assert_equal "schedule:abc123", logical_run[:trigger_key]
-        assert_equal({ "id" => "42" }, logical_run[:trigger_payload])
+        assert_not_includes logical_run, :trigger_payload
         assert_equal resumed_job.created_at.to_i, logical_run[:enqueued_at].to_i
       end
 

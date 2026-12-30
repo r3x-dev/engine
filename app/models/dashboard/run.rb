@@ -93,17 +93,6 @@ module Dashboard
         where(Arel.sql(recorded_at_sql).between(time_range)).or(wakeups).or(where(id: attempts.select(:active_job_id)))
       end
 
-      def normalize_arguments(argument)
-        case argument
-        when Array
-          argument.map { |item| normalize_arguments(item) }
-        when Hash
-          normalize_hash(argument)
-        else
-          argument
-        end
-      end
-
       private
 
       def running_sql
@@ -172,23 +161,6 @@ module Dashboard
           END AS failure_backtrace
         SQL
       end
-
-      def normalize_hash(argument)
-        normalized = argument.each_with_object({}) do |(key, value), hash|
-          hash[key] = normalize_arguments(value)
-        end
-        symbolize_marked_keys!(normalized, "_aj_ruby2_keywords")
-        symbolize_marked_keys!(normalized, "_aj_symbol_keys")
-        normalized
-      end
-
-      def symbolize_marked_keys!(hash, marker)
-        Array(hash.delete(marker)).each do |key|
-          next unless hash.key?(key)
-
-          hash[key.to_sym] = hash.delete(key)
-        end
-      end
     end
 
     def resumptions
@@ -240,25 +212,18 @@ module Dashboard
       first_attempt_params || serialized_params
     end
 
-    def workflow_arguments
-      @workflow_arguments ||= self.class.normalize_arguments(initial_serialized_params.fetch("arguments"))
-    end
-
     def trigger_key
-      candidate = workflow_arguments.first
+      candidate = serialized_arguments.first
       return candidate if candidate.is_a?(String) && candidate.present?
 
       nil
     end
 
-    def trigger_payload
-      options = workflow_arguments.second
-      return unless options.is_a?(Hash)
-
-      options["trigger_payload"] || options[:trigger_payload]
-    end
-
     private
+
+    def serialized_arguments
+      initial_serialized_params.fetch("arguments")
+    end
 
     def continuation_pending?
       resumptions.positive? || continuation_started?
