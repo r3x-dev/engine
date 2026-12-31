@@ -283,40 +283,52 @@ module R3x
         assert_equal binary_data, io.read
       end
 
-      test "upload_file sends multipart request with file" do
+      test "upload_file sends binary data and metadata without a temporary file" do
         stub_request(:post, "https://api.example.com/upload")
           .to_return(status: 200, body: '{"success": true}')
+        Tempfile.expects(:new).never
 
-        file_data = "image binary data"
+        file_data = "\xff\x00\x80\r\n".b
         response = Http.new.upload_file(
           "https://api.example.com/upload",
           file_data,
           file_field: "image",
+          filename: "scan.png",
+          content_type: "image/png",
           params: { "foo" => "bar" },
         )
 
         assert_equal 200, response.status
-        assert_requested :post, "https://api.example.com/upload"
+        assert_requested :post, "https://api.example.com/upload" do |request|
+          form = multipart_form(request)
+          image = form.fetch("image")
+
+          assert_equal "bar", form.fetch("foo")
+          assert_equal "scan.png", image.fetch(:filename)
+          assert_equal "image/png", image.fetch(:type)
+          assert_equal file_data, image.fetch(:tempfile).read
+        end
       end
 
-      test "upload_file preserves the caller file cursor" do
+      test "upload_file detects the type and sends the entire StringIO without moving the caller's cursor" do
         stub_request(:post, "https://api.example.com/upload")
           .to_return(status: 200, body: "ok")
 
-        file = StringIO.new("abcdef")
-        file.read(2)
-        original_position = file.pos
+        data = "\x89PNG\r\n\x1a\n\x00\xff".b
+        file = StringIO.new(data)
+        file.pos = 2
 
-        Http.new.upload_file(
-          "https://api.example.com/upload",
-          file,
-          file_field: "image",
-        )
+        Http.new.upload_file("https://api.example.com/upload", file)
 
         assert_requested :post, "https://api.example.com/upload" do |request|
-          request.body.include?("cdef")
+          upload = multipart_form(request).fetch("file")
+
+          assert_equal "file", upload.fetch(:filename)
+          assert_equal "image/png", upload.fetch(:type)
+          assert_equal data, upload.fetch(:tempfile).read
         end
-        assert_equal original_position, file.pos
+        assert_not_predicate file, :closed?
+        assert_equal 2, file.pos
       end
 
       test "a failed upload leaves the caller's stream open at its original position" do
@@ -344,6 +356,16 @@ module R3x
 
         assert_requested :post, "https://api.example.com/upload",
           headers: { "Authorization" => "Bearer token123" }
+      end
+
+      private
+
+      def multipart_form(request)
+        Rack::Multipart.parse_multipart(
+          "CONTENT_TYPE"                    => request.headers.fetch("Content-Type"),
+          "rack.input"                      => StringIO.new(request.body),
+          "rack.multipart.tempfile_factory" => ->(*) { StringIO.new },
+        )
       end
     end
   end

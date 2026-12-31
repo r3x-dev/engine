@@ -58,36 +58,20 @@ module R3x
       end
 
       def upload_file(url, file, file_field: "file", filename: nil, content_type: nil, params: {}, headers: {})
-        file_io = file.respond_to?(:read) ? file : StringIO.new(file.to_s)
-        original_position = file_io.pos if file_io.respond_to?(:pos)
-        file_content_type = content_type || sniff_content_type(file_io)
-        rewind_file(file_io)
+        original_position = file.pos if file.respond_to?(:pos)
+        content_type ||= sniff_content_type(file)
+        rewind_file(file)
 
-        actual_filename = filename || default_filename(file_io)
-
-        # httpx properly serializes File objects as multipart; StringIO is sent as-is.
-        # Convert to a Tempfile so filename and content-type are preserved.
-        upload_io = if file_io.respond_to?(:path)
-          file_io
-        else
-          temp = Tempfile.new([actual_filename || "upload", nil])
-          temp.binmode
-          temp.write(file_io.read)
-          temp.rewind
-          temp
-        end
-
-        file_value = { body: upload_io, filename: actual_filename || "file", content_type: file_content_type || "application/octet-stream" }
-
+        file_value = {
+          body: file.respond_to?(:read) && !file.respond_to?(:path) ? file.read : file,
+          filename: filename || default_filename(file) || "file",
+          content_type: content_type || "application/octet-stream",
+        }
         payload = params.merge(file_field => file_value)
 
         @client.post(url, form: payload, headers:).raise_for_status
       ensure
-        if defined?(temp) && temp
-          temp.close
-          temp.unlink
-        end
-        restore_file_position(file_io, original_position)
+        restore_file_position(file, original_position)
       end
 
       private
