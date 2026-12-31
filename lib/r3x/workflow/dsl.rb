@@ -8,7 +8,7 @@ module R3x
       class_methods do
         def inherited(subclass)
           super
-          subclass._triggers = TriggerManager::Collection.new
+          subclass._triggers = {}
           subclass._conditions = []
           subclass._completion_callbacks = []
         end
@@ -18,9 +18,13 @@ module R3x
         end
 
         def trigger(type, **)
-          trigger_instance = Triggers.resolve(type).new(**)
-          trigger_instance.validate!(message_prefix: "Invalid trigger :#{type} for #{name}")
-          _triggers.add(trigger_instance)
+          trigger = Triggers.resolve(type).new(**)
+          trigger.validate!(message_prefix: "Invalid trigger :#{type} for #{name}")
+
+          key = trigger.unique_key
+          raise ArgumentError, "Trigger with key '#{key}' already exists" if _triggers.key?(key)
+
+          _triggers[key] = trigger
         end
 
         def condition(predicate, reason:)
@@ -46,20 +50,19 @@ module R3x
 
         # Returns all triggers, with a default Manual trigger if none declared
         def triggers
-          triggers = _triggers.to_a
-          triggers.empty? ? [Triggers::Manual.new] : triggers
+          _triggers.empty? ? [Triggers::Manual.new] : _triggers.values
         end
 
         # Returns only explicitly declared triggers that support cron scheduling
         # Note: Uses _triggers directly to exclude auto-generated Manual triggers
         def schedulable_triggers
-          _triggers.select(&:schedule?)
+          _triggers.values.select(&:schedule?)
         end
 
         # Returns explicitly declared triggers indexed by unique_key
         # Note: Uses _triggers directly to exclude auto-generated Manual triggers
         def triggers_by_key
-          _triggers.by_key
+          _triggers.dup
         end
 
         attr_accessor :_triggers

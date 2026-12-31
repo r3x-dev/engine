@@ -27,7 +27,7 @@ module R3x
         assert_raises(ActiveJob::Continuation::Interrupt) { started.perform(trigger_key) }
         resumed_payload = MultiJSON.parse(MultiJSON.generate(started.serialize))
 
-        @workflow._triggers = TriggerManager::Collection.new
+        @workflow._triggers = {}
         @workflow.trigger(:schedule, key: :weekly, cron: "0 10 * * 1")
         @workflow.trigger(:schedule, key: :daily, cron: "0 9 * * *", timezone: "Europe/Warsaw")
         task = RecurringTasksConfig.schedule_all!.fetch(key)
