@@ -248,6 +248,25 @@ module R3x
       assert_includes error.message, "use either timezone: or a timezone embedded in cron, not both"
     end
 
+    test "triggers_by_key returns a copy of the declared triggers" do
+      workflow = Class.new(R3x::Workflow::Base)
+      manual = workflow.trigger(:manual, key: :refresh)
+
+      workflow.triggers_by_key.clear
+
+      assert_equal({ "manual:refresh" => manual }, workflow.triggers_by_key)
+    end
+
+    test "a subclass has its own trigger declarations" do
+      parent = Class.new(R3x::Workflow::Base)
+      parent.trigger(:schedule, key: :daily, cron: "0 8 * * *")
+      child = Class.new(parent)
+      child.trigger(:manual, key: :refresh)
+
+      assert_equal ["manual:refresh"], child.triggers_by_key.keys
+      assert_equal ["schedule:daily"], parent.triggers_by_key.keys
+    end
+
     test "schedulable_triggers returns only schedules in declaration order" do
       workflow = Class.new(R3x::Workflow::Base) do
         trigger :schedule, key: :weekly, cron: "0 9 * * 1"
