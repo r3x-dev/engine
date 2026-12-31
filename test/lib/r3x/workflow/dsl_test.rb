@@ -290,25 +290,25 @@ module R3x
       end
     end
 
-    test "supported_types returns list of available trigger files" do
-      types = R3x::Triggers.supported_types
-
-      assert_includes types, :schedule
-      assert_not_includes types, :base
+    test "supported_types lists the supported trigger types in order" do
+      assert_equal %i[manual schedule], R3x::Triggers.supported_types
     end
 
-    test "unknown trigger type raises error with dynamic supported types list" do
-      error = assert_raises(ArgumentError) do
-        Class.new(R3x::Workflow::Base) do
-          def self.name
-            "Test"
-          end
-          trigger :unknown
-        end
+    test "trigger accepts type names as strings" do
+      workflow = Class.new(R3x::Workflow::Base) do
+        trigger "manual", key: :refresh
+        trigger "schedule", key: :daily, cron: "0 8 * * *"
       end
 
-      assert_match(/Unknown trigger type: unknown/, error.message)
-      assert_match(/Supported types:.*:schedule/, error.message)
+      assert_equal %i[manual schedule], workflow.triggers.map(&:type)
+    end
+
+    test "unknown trigger type reports the supported types" do
+      workflow = Class.new(R3x::Workflow::Base)
+
+      error = assert_raises(ArgumentError) { workflow.trigger(:unknown) }
+
+      assert_equal "Unknown trigger type: unknown. Supported types: :manual, :schedule", error.message
     end
   end
 end
