@@ -6,46 +6,52 @@ require_relative "../../../fixtures/workflows/stable_trigger_workflow/workflow"
 module R3x
   module Workflow
     class StableTriggerTest < ActiveSupport::TestCase
-      setup do
-        @workflow = Workflows::StableTriggerWorkflow
-        @original_triggers = @workflow._triggers
-        @workflow::EVENTS.clear
+      class Report < Workflows::StableTriggerWorkflow
+        trigger :schedule, key: :daily, cron: "0 8 * * *", timezone: "UTC"
       end
 
       teardown do
-        @workflow._triggers = @original_triggers
-        @workflow::EVENTS.clear
+        Report::EVENTS.clear
       end
 
       test "queued and resumed jobs survive schedule changes and trigger reordering" do
-        Registry.stubs(:all).returns([@workflow])
+        Registry.stubs(:all).returns([Report])
         key = RecurringTasksConfig.schedule_all!.keys.fetch(0)
-        trigger_key = @workflow.triggers.first.unique_key
-        queued_payload = GoodJob::Job.enqueue(@workflow.new(trigger_key)).serialized_params
-        started = @workflow.new(trigger_key)
+        trigger_key = Report.triggers.first.unique_key
+        queued_payload = GoodJob::Job.enqueue(Report.new(trigger_key)).serialized_params
+        started = Report.new(trigger_key)
 
         assert_raises(ActiveJob::Continuation::Interrupt) { started.perform(trigger_key) }
         resumed_payload = MultiJSON.parse(MultiJSON.generate(started.serialize))
 
-        @workflow._triggers = {}
-        @workflow.trigger(:schedule, key: :weekly, cron: "0 10 * * 1")
-        @workflow.trigger(:schedule, key: :daily, cron: "0 9 * * *", timezone: "Europe/Warsaw")
-        task = RecurringTasksConfig.schedule_all!.fetch(key)
+        updated = Class.new(Workflows::StableTriggerWorkflow) do
+          trigger :schedule, key: :weekly, cron: "0 10 * * 1"
+          trigger :schedule, key: :daily, cron: "0 9 * * *", timezone: "Europe/Warsaw"
+        end
 
-        assert_equal "0 9 * * * Europe/Warsaw", task.fetch(:cron)
-        assert_equal [trigger_key], task.fetch(:args)
+        stub_const(StableTriggerTest, :Report, updated) do
+          Registry.stubs(:all).returns([Report])
+          task = RecurringTasksConfig.schedule_all!.fetch(key)
 
-        resumed = @workflow.deserialize(resumed_payload)
-        resumed.perform(*resumed_payload.fetch("arguments"))
+          assert_equal "0 9 * * * Europe/Warsaw", task.fetch(:cron)
+          assert_equal [trigger_key], task.fetch(:args)
 
-        assert_equal %w[prepared delivered], @workflow::EVENTS.to_a
+          resumed = ActiveJob::Base.deserialize(resumed_payload)
 
-        pending = @workflow.deserialize(queued_payload)
-        assert_raises(ActiveJob::Continuation::Interrupt) { pending.perform(*queued_payload.fetch("arguments")) }
-        pending = @workflow.deserialize(MultiJSON.parse(MultiJSON.generate(pending.serialize)))
-        pending.perform(trigger_key)
+          assert_instance_of updated, resumed
+          resumed.perform(*resumed_payload.fetch("arguments"))
 
-        assert_equal %w[prepared delivered prepared delivered], @workflow::EVENTS.to_a
+          assert_equal %w[prepared delivered], Report::EVENTS.to_a
+
+          pending = ActiveJob::Base.deserialize(queued_payload)
+
+          assert_instance_of updated, pending
+          assert_raises(ActiveJob::Continuation::Interrupt) { pending.perform(*queued_payload.fetch("arguments")) }
+          pending = ActiveJob::Base.deserialize(MultiJSON.parse(MultiJSON.generate(pending.serialize)))
+          pending.perform(trigger_key)
+
+          assert_equal %w[prepared delivered prepared delivered], Report::EVENTS.to_a
+        end
       end
     end
   end
