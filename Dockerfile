@@ -8,12 +8,12 @@
 
 # Keep both base digests aligned with this version; the Renovate Ruby workflow updates them.
 # renovate: datasource=docker depName=docker.io/library/ruby versioning=docker
-ARG RUBY_VERSION=4.0.10
+ARG RUBY_VERSION=4.1.0
 
 # Keep image timestamps independent of the checkout and build time.
 ARG SOURCE_DATE_EPOCH=0
 # Shared build stage for installing gems
-FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:f2f9359b74cc3a1d421eca5c611f2498a15c9ba1cd2652ef6fc3ad4af52a7015 AS build-base
+FROM dhi.io/ruby:$RUBY_VERSION-debian13-dev@sha256:ac406ee07e2d221a60c95e3a2abf4f7c0a897050871f9fc16605360d13aec5eb AS build-base
 
 # Rails app lives here
 WORKDIR /rails
@@ -119,7 +119,7 @@ RUN chown -R 1000:1000 log storage tmp
 
 # Shared runtime for production and workflow tests.
 # Runtime already includes jemalloc, which Ruby uses without LD_PRELOAD.
-FROM dhi.io/ruby:$RUBY_VERSION-debian13@sha256:5114770d3840c633552742ae5cf2126b1138a2481cd8a614db84bfd7a02c750d AS runtime
+FROM dhi.io/ruby:$RUBY_VERSION-debian13@sha256:13bb2e8c0cdb4f63b23fbdbf8c9371f7485f7252e2018e2d34fd19f6f9353783 AS runtime
 
 # The runtime includes Bundler's library but not its executable.
 COPY --from=build-base /usr/bin/bundle /usr/bin/bundle
